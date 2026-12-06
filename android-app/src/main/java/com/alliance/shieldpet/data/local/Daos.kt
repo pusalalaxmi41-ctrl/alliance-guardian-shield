@@ -119,11 +119,17 @@ interface PlannerDao {
     suspend fun deleteQuickCapture(uuid: String)
 
     // Focus Sessions & Intervals
-    @Query("SELECT * FROM focus_sessions ORDER BY startedAtEpochMs DESC")
+    @Query("SELECT * FROM focus_sessions WHERE endState IN ('COMPLETED', 'ENDED') ORDER BY startedAtEpochMs DESC")
     fun observeAllFocusSessions(): Flow<List<FocusSessionEntity>>
 
-    @Query("SELECT * FROM focus_sessions ORDER BY startedAtEpochMs DESC")
+    @Query("SELECT * FROM focus_sessions WHERE endState IN ('COMPLETED', 'ENDED') ORDER BY startedAtEpochMs DESC")
     suspend fun getAllFocusSessions(): List<FocusSessionEntity>
+
+    @Query("SELECT * FROM focus_sessions WHERE endState IN ('RUNNING', 'PAUSED') ORDER BY startedAtEpochMs DESC LIMIT 1")
+    suspend fun getRecoverableActiveSession(): FocusSessionEntity?
+
+    @Query("SELECT * FROM focus_intervals WHERE sessionUuid = :sessionUuid ORDER BY startEpochMs ASC")
+    suspend fun getIntervalsForSession(sessionUuid: String): List<FocusIntervalEntity>
 
     @Query("SELECT * FROM focus_sessions WHERE primaryDayKey = :dayKey ORDER BY startedAtEpochMs DESC")
     suspend fun getFocusSessionsForDay(dayKey: String): List<FocusSessionEntity>

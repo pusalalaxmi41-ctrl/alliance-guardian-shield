@@ -270,6 +270,9 @@ fun PersonalDashboardApp(
                     },
                     onSaveBedtimeSchedule = { hm, days, rem ->
                         viewModel.saveBedtimeSchedule(hm, days, rem)
+                    },
+                    onActionError = { msgText ->
+                        viewModel.reportActionMessage(msgText, isError = true)
                     }
                 )
 
@@ -303,8 +306,8 @@ fun PersonalDashboardApp(
                     state = state,
                     padding = innerPadding,
                     onChangeZone = { viewModel.updateTimeZone(it) },
-                    onUpdateFeeds = { reels, shorts, shadow ->
-                        viewModel.updateFeedSettings(reels, shorts, shadow)
+                    onUpdateFeeds = { reels, shorts, shadow, coverFlag ->
+                        viewModel.updateFeedSettings(reels, shorts, shadow, coverFlag)
                     },
                     onNewPreset = { editingPreset = true to null },
                     onEditPreset = { editingPreset = true to it },
@@ -713,7 +716,8 @@ private fun FocusScreen(
     onFinish: () -> Unit,
     onEndEarly: () -> Unit,
     onSaveSummary: (markTaskDone: Boolean, whereILeftOff: String, continue10Min: Boolean) -> Unit,
-    onSaveBedtimeSchedule: (String, Set<Int>, Boolean) -> Unit
+    onSaveBedtimeSchedule: (String, Set<Int>, Boolean) -> Unit,
+    onActionError: (String) -> Unit
 ) {
     val context = LocalContext.current
     val active = state.activeSession
@@ -862,6 +866,8 @@ private fun FocusScreen(
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             context.startActivity(i)
+                                        }.onFailure {
+                                            onActionError("Resource link could not be opened on this device; your task and timer remain intact.")
                                         }
                                     }
                                 ) {
@@ -869,12 +875,20 @@ private fun FocusScreen(
                                 }
                             }
                             OutlinedButton(
-                                onClick = { launchAppOrWeb(context, "com.openai.chatgpt", "https://chatgpt.com") }
+                                onClick = {
+                                    if (!launchAppOrWeb(context, "com.openai.chatgpt", "https://chatgpt.com")) {
+                                        onActionError("No browser or ChatGPT app available; task remains active.")
+                                    }
+                                }
                             ) {
                                 Text("Ask ChatGPT")
                             }
                             OutlinedButton(
-                                onClick = { launchAppOrWeb(context, "com.anthropic.claude", "https://claude.ai") }
+                                onClick = {
+                                    if (!launchAppOrWeb(context, "com.anthropic.claude", "https://claude.ai")) {
+                                        onActionError("No browser or Claude app available; task remains active.")
+                                    }
+                                }
                             ) {
                                 Text("Ask Claude")
                             }
@@ -1344,7 +1358,7 @@ private fun SettingsScreen(
     state: PlannerUiState,
     padding: PaddingValues,
     onChangeZone: (String) -> Unit,
-    onUpdateFeeds: (Boolean, Boolean, Boolean) -> Unit,
+    onUpdateFeeds: (Boolean, Boolean, Boolean, Boolean) -> Unit,
     onNewPreset: () -> Unit,
     onEditPreset: (FocusPreset) -> Unit,
     onBeginPair: (String) -> Unit,
@@ -1361,6 +1375,9 @@ private fun SettingsScreen(
     var reelsOn by remember(enabledCsv) { mutableStateOf(enabledCsv.contains("INSTAGRAM_REELS")) }
     var shortsOn by remember(enabledCsv) { mutableStateOf(enabledCsv.contains("YOUTUBE_SHORTS")) }
     var shadowMode by remember(state.preferences?.shadowFeedMode) { mutableStateOf(state.preferences?.shadowFeedMode == true) }
+    var coverFlagOn by remember(state.preferences?.feedCoverFeatureFlagEnabled) {
+        mutableStateOf(state.preferences?.feedCoverFeatureFlagEnabled == true)
+    }
 
     var pairCodeInput by remember { mutableStateOf("") }
     var confirmDeleteDialog by remember { mutableStateOf(false) }
@@ -1410,15 +1427,25 @@ private fun SettingsScreen(
                     HorizontalDivider()
                     Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Instagram Reels (DMs & Search kept open)")
-                        Switch(checked = reelsOn, onCheckedChange = { reelsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode) })
+                        Switch(checked = reelsOn, onCheckedChange = { reelsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
                     }
                     Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("YouTube Shorts (Long-form lessons kept open)")
-                        Switch(checked = shortsOn, onCheckedChange = { shortsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode) })
+                        Switch(checked = shortsOn, onCheckedChange = { shortsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
+                    }
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable full-screen Feed Cover at 0:00 (Feature flag)")
+                            Text(
+                                "OFF by default until verified on physical phone; non-blocking pill still shows countdown.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(checked = coverFlagOn, onCheckedChange = { coverFlagOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
                     }
                     Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Shadow mode (observe without overlay)")
-                        Switch(checked = shadowMode, onCheckedChange = { shadowMode = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode) })
+                        Switch(checked = shadowMode, onCheckedChange = { shadowMode = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
                     }
                     OutlinedButton(
                         onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
@@ -1496,16 +1523,18 @@ private fun SettingsScreen(
     }
 }
 
-private fun launchAppOrWeb(context: Context, packageName: String, fallbackHttpsUrl: String) {
+private fun launchAppOrWeb(context: Context, packageName: String, fallbackHttpsUrl: String): Boolean {
     val pm = context.packageManager
     val launchIntent = pm.getLaunchIntentForPackage(packageName)
     if (launchIntent != null) {
-        runCatching {
+        val ok = runCatching {
             context.startActivity(launchIntent)
-            return
-        }
+            true
+        }.getOrDefault(false)
+        if (ok) return true
     }
-    runCatching {
+    return runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackHttpsUrl)))
-    }
+        true
+    }.getOrDefault(false)
 }

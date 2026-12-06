@@ -548,6 +548,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         )
         when (res) {
             is SessionTransitionResult.Success -> {
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.checkpointActiveFocusSession(
+                        snapshot = res.snapshot,
+                        primaryDayKey = graph.dayTracker.todayKey.value
+                    )
+                }
                 GuardianMonitorService.startIfSessionActive(getApplication())
                 _selectedTab.value = MainTab.FOCUS
             }
@@ -563,17 +569,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun pauseSession() {
-        graph.sessionCoordinator.pauseManual()
+        val res = graph.sessionCoordinator.pauseManual()
         graph.overlayController.clearAll()
+        if (res is SessionTransitionResult.Success) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.checkpointActiveFocusSession(res.snapshot, graph.dayTracker.todayKey.value)
+            }
+        }
     }
 
     fun resumeSession() {
-        graph.sessionCoordinator.resumeManual()
+        val res = graph.sessionCoordinator.resumeManual()
+        if (res is SessionTransitionResult.Success) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.checkpointActiveFocusSession(res.snapshot, graph.dayTracker.todayKey.value)
+            }
+        }
         GuardianMonitorService.startIfSessionActive(getApplication())
     }
 
     fun updateSessionResumeNote(note: String) {
-        graph.sessionCoordinator.updateResumeNote(note)
+        val updated = graph.sessionCoordinator.updateResumeNote(note)
+        if (updated != null && updated.isActiveOnDevice) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.checkpointActiveFocusSession(updated, graph.dayTracker.todayKey.value)
+            }
+        }
     }
 
     fun finishSessionToSummary() {
@@ -771,7 +792,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun updateFeedSettings(reelsOn: Boolean, shortsOn: Boolean, shadowMode: Boolean) {
+    fun updateFeedSettings(
+        reelsOn: Boolean,
+        shortsOn: Boolean,
+        shadowMode: Boolean,
+        coverFlagOn: Boolean = uiState.value.preferences?.feedCoverFeatureFlagEnabled == true
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             val tokens = buildList {
                 if (reelsOn) add("INSTAGRAM_REELS")
@@ -779,11 +805,20 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }.joinToString(",")
             val prefs = repository.ensureInitialized()
             repository.dao.upsertPreferences(
-                prefs.copy(enabledFeedsCsv = tokens, shadowFeedMode = shadowMode)
+                prefs.copy(
+                    enabledFeedsCsv = tokens,
+                    shadowFeedMode = shadowMode,
+                    feedCoverFeatureFlagEnabled = coverFlagOn
+                )
             )
+            graph.overlayController.isFeedCoverFeatureFlagEnabled = coverFlagOn
             graph.refreshClassifierFromPrefs(tokens, prefs.explicitAppWidePackagesJson)
             postMessage("Updated feed reminder settings.")
         }
+    }
+
+    fun reportActionMessage(text: String, isError: Boolean = false) {
+        postMessage(text, isError)
     }
 
     fun updateAutoJoin(enabled: Boolean) {

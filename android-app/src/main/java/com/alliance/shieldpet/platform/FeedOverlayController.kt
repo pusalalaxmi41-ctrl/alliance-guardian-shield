@@ -52,6 +52,9 @@ class FeedOverlayController(
 
     private var lastAnnouncedThresholdSec: Int = -1
 
+    @Volatile
+    var isFeedCoverFeatureFlagEnabled: Boolean = false
+
     fun attachWindowManager(wm: WindowManager) {
         windowManager = wm
     }
@@ -98,7 +101,7 @@ class FeedOverlayController(
                 lastAnnouncedThresholdSec = remSec
                 pillView?.announceForAccessibility("$feedName allowance: $remSec seconds remaining.")
             }
-        } else if (feed.shouldShowCover) {
+        } else if (feed.shouldShowCover && isFeedCoverFeatureFlagEnabled) {
             detachPill()
             ensureCoverAttached(wm, snapshot.isWindDown)
             val taskName = snapshot.taskTitle?.takeIf { it.isNotBlank() } ?: snapshot.presetName
@@ -124,6 +127,13 @@ class FeedOverlayController(
                     "Feed allowance expired. Current task: $taskName. Choose return to task, take a break, or end session."
                 )
             }
+        } else if (feed.shouldShowCover && !isFeedCoverFeatureFlagEnabled) {
+            // Cover is gated behind feature flag until verified on physical phone: show non-blocking expired pill instead
+            detachCover()
+            ensurePillAttached(wm)
+            val feedName = feed.activeFeedLabel ?: "Feed"
+            pillLabelText?.text = "$feedName · 0:00 (cover flag off)"
+            pillReturnBtn?.text = snapshot.returnActionLabel
         } else {
             detachPill()
             detachCover()

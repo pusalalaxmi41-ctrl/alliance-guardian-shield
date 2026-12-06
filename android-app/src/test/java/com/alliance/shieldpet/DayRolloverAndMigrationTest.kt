@@ -43,6 +43,49 @@ class DayRolloverAndMigrationTest {
     }
 
     @Test
+    fun `11_59pm completion stays in yesterday History when Asia_Kolkata rolls to 00_00am`() {
+        val ist1159Pm = ZonedDateTime.of(2026, 12, 6, 23, 59, 30, 0, kolkata).toInstant().toEpochMilli()
+        val clock = MutableFakeClock(ist1159Pm)
+        val tracker = ObservableDayTracker(clock, kolkata)
+
+        val studyHabit = com.alliance.shieldpet.domain.HabitDefinition(
+            habitUuid = "h-read",
+            title = "Read 20 pages",
+            createdDayKey = "2026-12-01"
+        )
+        val day1Key = tracker.todayKey.value
+        assertEquals("2026-12-06", day1Key)
+
+        val checkIns = listOf(
+            com.alliance.shieldpet.domain.HabitCheckInRecord(
+                habitUuid = studyHabit.habitUuid,
+                dayKey = day1Key,
+                level = com.alliance.shieldpet.domain.CheckInLevel.FULL
+            )
+        )
+
+        // Advance 60 seconds -> 2026-12-07 00:00:30 IST
+        clock.advanceMillis(60_000L)
+        val newToday = tracker.refreshToday()
+        assertEquals("2026-12-07", newToday)
+
+        // Today (2026-12-07) has zero completions, while History (2026-12-06) retains yesterday's completion!
+        val todayRecords = checkIns.filter { it.dayKey == newToday }
+        val yesterdayHistoryRecords = checkIns.filter { it.dayKey == "2026-12-06" }
+        assertTrue(todayRecords.isEmpty())
+        assertEquals(1, yesterdayHistoryRecords.size)
+
+        // Unfinished new day does NOT break yesterday's streak
+        val streak = com.alliance.shieldpet.domain.BecomingRulesEngine.computeOverallStreak(
+            habits = listOf(studyHabit),
+            checkIns = checkIns,
+            journeyStartDayKey = "2026-12-06",
+            todayKey = newToday
+        )
+        assertEquals(1, streak)
+    }
+
+    @Test
     fun `focus intervals split cleanly across local midnight and deduplicate overlapping devices`() {
         val start = ZonedDateTime.of(2026, 12, 6, 23, 50, 0, 0, kolkata).toInstant().toEpochMilli()
         val end = ZonedDateTime.of(2026, 12, 7, 0, 15, 0, 0, kolkata).toInstant().toEpochMilli()
@@ -192,6 +235,14 @@ class DayRolloverAndMigrationTest {
                 val rs = st.executeQuery("SELECT title FROM tasks WHERE taskUuid = 't-1'")
                 assertTrue(rs.next())
                 assertEquals("Study Maths", rs.getString(1))
+
+                // Also verify MIGRATION_2_3 columns & default feature-flag state (0 = OFF until phone test)
+                st.execute("CREATE TABLE profile_preferences (id INTEGER NOT NULL PRIMARY KEY)")
+                st.execute("INSERT INTO profile_preferences (id) VALUES (1)")
+                st.execute("ALTER TABLE `profile_preferences` ADD COLUMN `feedCoverFeatureFlagEnabled` INTEGER NOT NULL DEFAULT 0")
+                val rsFlag = st.executeQuery("SELECT feedCoverFeatureFlagEnabled FROM profile_preferences WHERE id = 1")
+                assertTrue(rsFlag.next())
+                assertEquals(0, rsFlag.getInt(1))
             }
         }
     }

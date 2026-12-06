@@ -318,4 +318,53 @@ class PersonalDashboardFlowsTest {
         ) as SessionTransitionResult.Success
         assertEquals("Continue wind-down", windStarted.snapshot.returnActionLabel)
     }
+
+    @Test
+    fun `complete Study 25m flow - double tap guard, resource and resume note, and app restart recovery`() {
+        val clock = MutableFakeClock(currentEpochMs = 1_765_050_000_000L, currentElapsedMs = 2_000L)
+        val coordinator1 = SessionCoordinator(clock = clock, localDeviceId = "phone-local")
+
+        // 1. Start default 25-minute Study session with resource & resume note
+        val firstStart = coordinator1.startStudy(
+            taskUuid = "task-maths",
+            taskTitle = "Study Maths",
+            resumeNote = "Page 42, Theorem 3",
+            resourceUri = "content://downloads/calculus_ch4.pdf",
+            resourceLabel = "calculus_ch4.pdf"
+        )
+        assertTrue(firstStart is SessionTransitionResult.Success)
+        val startedSnap = (firstStart as SessionTransitionResult.Success).snapshot
+        assertEquals(25 * 60_000L, startedSnap.plannedDurationMs)
+        assertEquals("Return to study", startedSnap.returnActionLabel)
+
+        // 2. Immediate second tap within debounce window creates NO duplicate session
+        clock.advanceMillis(150L)
+        val duplicateTap = coordinator1.startStudy(taskUuid = "task-maths", taskTitle = "Study Maths")
+        assertEquals(SessionTransitionResult.IgnoredDuplicateTap, duplicateTap)
+
+        // 3. Study for 10 minutes, checkpoint, then simulate app process death & restart 30s later
+        clock.advanceMillis(10 * 60_000L - 150L)
+        val beforeRestart = coordinator1.onTick()!!
+        val checkpointEpoch = clock.nowEpochMs()
+
+        // Simulate app restart 30s later in a brand-new coordinator instance
+        clock.advanceMillis(30_000L)
+        val coordinatorAfterRestart = SessionCoordinator(clock = clock, localDeviceId = "phone-local")
+        val recovered = coordinatorAfterRestart.restorePersistedSession(beforeRestart, checkpointEpoch)
+
+        assertEquals(SessionLifecycleState.RUNNING, recovered.state)
+        assertEquals("Study Maths", recovered.taskTitle)
+        assertEquals("Page 42, Theorem 3", recovered.resumeNote)
+        assertEquals("content://downloads/calculus_ch4.pdf", recovered.resourceUri)
+        assertEquals(10 * 60_000L + 30_000L, recovered.focusedElapsedMs)
+
+        // 4. Also verify long uncertain outage (>5m) recovers safely in PAUSED(RECOVERABLE_DISCONTINUITY)
+        val checkpoint2 = clock.nowEpochMs()
+        clock.advanceMillis(12 * 60_000L)
+        val coordinatorLongGap = SessionCoordinator(clock = clock, localDeviceId = "phone-local")
+        val recoveredLongGap = coordinatorLongGap.restorePersistedSession(recovered, checkpoint2)
+        assertEquals(SessionLifecycleState.PAUSED, recoveredLongGap.state)
+        assertEquals(PauseReason.RECOVERABLE_DISCONTINUITY, recoveredLongGap.pauseReason)
+        assertEquals("Page 42, Theorem 3", recoveredLongGap.resumeNote)
+    }
 }

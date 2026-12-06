@@ -95,10 +95,10 @@ data class ActiveSessionSnapshot(
         get() = !hasLeftLocally && (state == SessionLifecycleState.RUNNING || state == SessionLifecycleState.PAUSED)
 
     val returnActionLabel: String
-        get() = if (isWindDown || mode == FocusMode.BEDTIME) {
-            "Continue wind-down"
-        } else {
-            "Return to my task"
+        get() = when {
+            isWindDown || mode == FocusMode.BEDTIME -> "Continue wind-down"
+            mode == FocusMode.STUDY -> "Return to study"
+            else -> "Return to my task"
         }
 }
 
@@ -390,6 +390,97 @@ class SessionCoordinator(
             _session.value = null
             feedEngine = null
         }
+    }
+
+    /**
+     * Recovers an active session persisted before app restart or process death.
+     * Short restarts (<5 min) continue seamlessly; longer uncertain gaps recover in PAUSED(RECOVERABLE_DISCONTINUITY).
+     */
+    fun restorePersistedSession(
+        persisted: ActiveSessionSnapshot,
+        lastCheckpointedAtEpochMs: Long
+    ): ActiveSessionSnapshot = synchronized(lock) {
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
+        val gapMs = (nowEpoch - lastCheckpointedAtEpochMs).coerceAtLeast(0L)
+
+        val engine = if (persisted.feedRemindersEnabled) {
+            FeedBudgetEngine(
+                sessionUuid = persisted.sessionUuid,
+                initialAllowanceMs = persisted.feedAllowance?.remainingAllowanceMs ?: FeedBudgetEngine.DEFAULT_ALLOWANCE_MS,
+                initialExtensionUsed = persisted.feedAllowance?.extensionUsed == true
+            )
+        } else {
+            null
+        }
+        feedEngine = engine
+
+        val recovered = when {
+            persisted.state == SessionLifecycleState.PAUSED -> {
+                currentIntervalKind = IntervalKind.PAUSED
+                currentIntervalReason = "recovered_paused"
+                currentIntervalStartEpochMs = nowEpoch
+                lastTickEpochMs = nowEpoch
+                lastTickElapsedMs = nowElapsed
+                persisted.copy(feedAllowance = engine?.snapshot())
+            }
+            gapMs > 5 * 60_000L -> {
+                currentIntervalKind = IntervalKind.PAUSED
+                currentIntervalReason = "recovered_after_long_restart"
+                currentIntervalStartEpochMs = nowEpoch
+                lastTickEpochMs = nowEpoch
+                lastTickElapsedMs = nowElapsed
+                persisted.copy(
+                    state = SessionLifecycleState.PAUSED,
+                    pauseReason = PauseReason.RECOVERABLE_DISCONTINUITY,
+                    feedAllowance = engine?.snapshot()
+                )
+            }
+            else -> {
+                val newFocused = persisted.focusedElapsedMs + gapMs
+                val recoveryInterval = if (gapMs > 0L) {
+                    listOf(
+                        RecordedSessionInterval(
+                            sessionUuid = persisted.sessionUuid,
+                            deviceId = localDeviceId,
+                            kind = IntervalKind.FOCUSED,
+                            reason = "recovered_across_restart",
+                            startEpochMs = lastCheckpointedAtEpochMs,
+                            endEpochMs = nowEpoch
+                        )
+                    )
+                } else emptyList()
+
+                if (!persisted.isWindDown && newFocused >= persisted.plannedDurationMs) {
+                    currentIntervalKind = null
+                    lastTickEpochMs = nowEpoch
+                    lastTickElapsedMs = nowElapsed
+                    persisted.copy(
+                        state = SessionLifecycleState.COMPLETED,
+                        pauseReason = PauseReason.NONE,
+                        focusedElapsedMs = persisted.plannedDurationMs,
+                        endedAtEpochMs = nowEpoch,
+                        intervals = persisted.intervals + recoveryInterval,
+                        feedAllowance = engine?.onPermissionRevokedOrScreenOff(nowElapsed)
+                    )
+                } else {
+                    currentIntervalKind = IntervalKind.FOCUSED
+                    currentIntervalReason = "recovered_running"
+                    currentIntervalStartEpochMs = nowEpoch
+                    lastTickEpochMs = nowEpoch
+                    lastTickElapsedMs = nowElapsed
+                    persisted.copy(
+                        state = SessionLifecycleState.RUNNING,
+                        pauseReason = PauseReason.NONE,
+                        focusedElapsedMs = newFocused,
+                        intervals = persisted.intervals + recoveryInterval,
+                        feedAllowance = engine?.snapshot()
+                    )
+                }
+            }
+        }
+        _session.value = recovered
+        return recovered
     }
 
     fun joinSharedSession(

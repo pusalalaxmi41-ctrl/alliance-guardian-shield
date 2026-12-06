@@ -74,7 +74,17 @@ class AppRuntimeGraph private constructor(appContext: Context) {
         appScope.launch(Dispatchers.IO) {
             val prefs = repository.ensureInitialized()
             dayTracker.updateZoneProspectively(DayCalendarEngine.parseZoneOrDefault(prefs.timeZoneId))
+            overlayController.isFeedCoverFeatureFlagEnabled = prefs.feedCoverFeatureFlagEnabled
             refreshClassifierFromPrefs(prefs.enabledFeedsCsv, prefs.explicitAppWidePackagesJson)
+
+            // Recover any active Study/Work/Wind-down session persisted prior to process death or restart
+            val recoverable = repository.loadRecoverableSessionPair()
+            if (recoverable != null) {
+                val restored = sessionCoordinator.restorePersistedSession(recoverable.first, recoverable.second)
+                if (restored.isActiveOnDevice && restored.state == com.alliance.shieldpet.domain.SessionLifecycleState.RUNNING) {
+                    com.alliance.shieldpet.GuardianMonitorService.startIfSessionActive(appContext)
+                }
+            }
 
             // Run read-only legacy snapshot inspection & idempotent import on startup before user writes
             val rawLegacy = LegacySnapshotCollector.collectNativeLegacySnapshots(appContext)

@@ -29,17 +29,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncConflictEntity::class,
         MigrationAttemptEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class GuardianDatabase : RoomDatabase() {
     abstract fun plannerDao(): PlannerDao
 
     companion object {
-        /**
-         * Explicit versioned migration from v1 (initial Study/Bedtime schema) to v2
-         * (Personal Dashboard with FocusPresets, QuickCapture Inbox, and Postponed Task tracking).
-         */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -80,6 +76,26 @@ abstract class GuardianDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds process-death session checkpoint columns and the feed-cover feature flag.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `profile_preferences` ADD COLUMN `feedCoverFeatureFlagEnabled` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `focus_sessions` ADD COLUMN `resourceUriSnapshot` TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE `focus_sessions` ADD COLUMN `resourceLabelSnapshot` TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE `focus_sessions` ADD COLUMN `remainingFeedAllowanceMs` INTEGER NOT NULL DEFAULT 120000"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: GuardianDatabase? = null
 
@@ -90,7 +106,7 @@ abstract class GuardianDatabase : RoomDatabase() {
                     GuardianDatabase::class.java,
                     "guardian_planner.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

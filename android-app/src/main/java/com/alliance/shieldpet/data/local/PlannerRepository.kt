@@ -501,8 +501,119 @@ class PlannerRepository(
     }
 
     // =========================================================================
-    // Focus Sessions, Resume Notes ("Where I left off"), & Bedtime Entries
+    // Focus Sessions, Checkpoints (Process-Death Recovery), & Bedtime Entries
     // =========================================================================
+
+    suspend fun checkpointActiveFocusSession(
+        snapshot: ActiveSessionSnapshot,
+        primaryDayKey: String
+    ) {
+        val now = clock.nowEpochMs()
+        db.withTransaction {
+            val entity = FocusSessionEntity(
+                sessionUuid = snapshot.sessionUuid,
+                parentSessionUuid = snapshot.parentSessionUuid,
+                presetId = snapshot.presetId,
+                presetNameSnapshot = snapshot.presetName,
+                mode = snapshot.mode.name,
+                feedRemindersEnabled = snapshot.feedRemindersEnabled,
+                taskUuid = snapshot.taskUuid,
+                taskTitleSnapshot = snapshot.taskTitle ?: snapshot.presetName,
+                resumeNoteSnapshot = snapshot.resumeNote,
+                resourceUriSnapshot = snapshot.resourceUri,
+                resourceLabelSnapshot = snapshot.resourceLabel,
+                originDeviceId = snapshot.originDeviceId,
+                plannedDurationMs = snapshot.plannedDurationMs,
+                focusedDurationMs = snapshot.focusedElapsedMs,
+                pausedDurationMs = snapshot.pausedElapsedMs,
+                remainingFeedAllowanceMs = snapshot.feedAllowance?.remainingAllowanceMs ?: 120_000L,
+                resetsLoggedCount = snapshot.resetsLoggedCount,
+                extensionUsed = snapshot.feedAllowance?.extensionUsed == true,
+                primaryDayKey = primaryDayKey,
+                startedAtEpochMs = snapshot.startedAtEpochMs,
+                endedAtEpochMs = now, // Stores last checkpoint timestamp while RUNNING/PAUSED
+                endState = snapshot.state.name
+            )
+            dao.upsertFocusSession(entity)
+            if (snapshot.intervals.isNotEmpty()) {
+                dao.upsertFocusIntervals(
+                    snapshot.intervals.map { iv ->
+                        FocusIntervalEntity(
+                            intervalUuid = iv.intervalUuid,
+                            sessionUuid = iv.sessionUuid,
+                            deviceId = iv.deviceId,
+                            kind = iv.kind.name,
+                            reason = iv.reason,
+                            startEpochMs = iv.startEpochMs,
+                            endEpochMs = iv.endEpochMs
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    suspend fun loadRecoverableSessionPair(): Pair<ActiveSessionSnapshot, Long>? {
+        val entity = dao.getRecoverableActiveSession() ?: return null
+        val intervals = dao.getIntervalsForSession(entity.sessionUuid).map { iv ->
+            com.alliance.shieldpet.domain.RecordedSessionInterval(
+                intervalUuid = iv.intervalUuid,
+                sessionUuid = iv.sessionUuid,
+                deviceId = iv.deviceId,
+                kind = runCatching { com.alliance.shieldpet.domain.IntervalKind.valueOf(iv.kind) }
+                    .getOrDefault(com.alliance.shieldpet.domain.IntervalKind.FOCUSED),
+                reason = iv.reason,
+                startEpochMs = iv.startEpochMs,
+                endEpochMs = iv.endEpochMs
+            )
+        }
+        val mode = runCatching { com.alliance.shieldpet.domain.FocusMode.valueOf(entity.mode) }
+            .getOrDefault(com.alliance.shieldpet.domain.FocusMode.STUDY)
+        val state = runCatching { com.alliance.shieldpet.domain.SessionLifecycleState.valueOf(entity.endState) }
+            .getOrDefault(com.alliance.shieldpet.domain.SessionLifecycleState.PAUSED)
+
+        val feedSnap = if (entity.feedRemindersEnabled) {
+            com.alliance.shieldpet.domain.FeedAllowanceSnapshot(
+                sessionUuid = entity.sessionUuid,
+                uiState = com.alliance.shieldpet.domain.FeedUiState.OUTSIDE_FEED,
+                activeFeedLabel = null,
+                activeSurfaceSignature = null,
+                remainingAllowanceMs = entity.remainingFeedAllowanceMs,
+                extensionUsed = entity.extensionUsed,
+                suppressedSignatures = emptySet()
+            )
+        } else null
+
+        val snap = ActiveSessionSnapshot(
+            sessionUuid = entity.sessionUuid,
+            parentSessionUuid = entity.parentSessionUuid,
+            presetId = entity.presetId,
+            presetName = entity.presetNameSnapshot,
+            mode = mode,
+            isWindDown = mode == com.alliance.shieldpet.domain.FocusMode.BEDTIME,
+            feedRemindersEnabled = entity.feedRemindersEnabled,
+            state = state,
+            pauseReason = if (state == com.alliance.shieldpet.domain.SessionLifecycleState.PAUSED) {
+                com.alliance.shieldpet.domain.PauseReason.MANUAL_USER
+            } else {
+                com.alliance.shieldpet.domain.PauseReason.NONE
+            },
+            taskUuid = entity.taskUuid,
+            taskTitle = entity.taskTitleSnapshot,
+            resumeNote = entity.resumeNoteSnapshot,
+            resourceUri = entity.resourceUriSnapshot,
+            resourceLabel = entity.resourceLabelSnapshot,
+            originDeviceId = entity.originDeviceId,
+            plannedDurationMs = entity.plannedDurationMs,
+            startedAtEpochMs = entity.startedAtEpochMs,
+            focusedElapsedMs = entity.focusedDurationMs,
+            pausedElapsedMs = entity.pausedDurationMs,
+            resetsLoggedCount = entity.resetsLoggedCount,
+            intervals = intervals,
+            feedAllowance = feedSnap
+        )
+        return snap to entity.endedAtEpochMs
+    }
 
     suspend fun commitFinishedFocusSession(
         snapshot: ActiveSessionSnapshot,
@@ -524,10 +635,13 @@ class PlannerRepository(
                 taskUuid = snapshot.taskUuid,
                 taskTitleSnapshot = snapshot.taskTitle ?: snapshot.presetName,
                 resumeNoteSnapshot = saveWhereILeftOffNote?.trim() ?: snapshot.resumeNote,
+                resourceUriSnapshot = snapshot.resourceUri,
+                resourceLabelSnapshot = snapshot.resourceLabel,
                 originDeviceId = snapshot.originDeviceId,
                 plannedDurationMs = snapshot.plannedDurationMs,
                 focusedDurationMs = snapshot.focusedElapsedMs,
                 pausedDurationMs = snapshot.pausedElapsedMs,
+                remainingFeedAllowanceMs = snapshot.feedAllowance?.remainingAllowanceMs ?: 0L,
                 resetsLoggedCount = snapshot.resetsLoggedCount,
                 extensionUsed = snapshot.feedAllowance?.extensionUsed == true,
                 primaryDayKey = primaryDayKey,

@@ -20,6 +20,7 @@ data class ProfilePreferencesEntity(
     val enabledFeedsCsv: String = "INSTAGRAM_REELS,YOUTUBE_SHORTS",
     val explicitAppWidePackagesJson: String = "{}",
     val shadowFeedMode: Boolean = false,
+    val feedCoverFeatureFlagEnabled: Boolean = false,
     val pairedDeviceName: String? = null,
     val pairedDeviceId: String? = null,
     val lastSyncEpochMs: Long? = null
@@ -149,16 +150,19 @@ data class FocusSessionEntity(
     val taskUuid: String? = null,
     val taskTitleSnapshot: String,
     val resumeNoteSnapshot: String = "",
+    val resourceUriSnapshot: String? = null,
+    val resourceLabelSnapshot: String? = null,
     val originDeviceId: String,
     val plannedDurationMs: Long,
     val focusedDurationMs: Long,
     val pausedDurationMs: Long,
+    val remainingFeedAllowanceMs: Long = 120_000L,
     val resetsLoggedCount: Int = 0,
     val extensionUsed: Boolean = false,
     val primaryDayKey: String,
     val startedAtEpochMs: Long,
     val endedAtEpochMs: Long,
-    val endState: String, // COMPLETED, ENDED
+    val endState: String, // RUNNING, PAUSED, COMPLETED, ENDED
     val revision: Long = 1L
 )
 

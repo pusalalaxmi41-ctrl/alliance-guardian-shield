@@ -24,6 +24,7 @@ class GuardianMonitorService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+    private var tickCounter = 0
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -43,6 +44,17 @@ class GuardianMonitorService : Service() {
                 }
                 stopSelf()
                 return
+            }
+
+            // Checkpoint active session every 5 seconds for process-death & restart recovery
+            tickCounter++
+            if (tickCounter % 5 == 0) {
+                graph.appScope.launch(Dispatchers.IO) {
+                    graph.repository.checkpointActiveFocusSession(
+                        snapshot = snap,
+                        primaryDayKey = graph.dayTracker.todayKey.value
+                    )
+                }
             }
 
             updateForegroundNotification(snap.presetName, snap.taskTitle, snap.remainingFocusMs)
