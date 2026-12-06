@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <script>
+      (function() {
+        var p = window.location.pathname;
+        if (p.startsWith('/becoming') || p.endsWith('index.html')) {
+          window.history.replaceState(null, '', '/');
+        }
+        try {
+          var localData = localStorage.getItem('@becoming/journey/v1');
+          if (!localData || localData.length <= 10) {
+            if (window.AllianceShield && window.AllianceShield.getJourney) {
+              var nativeData = window.AllianceShield.getJourney();
+              if (nativeData && nativeData.length > 10) {
+                localStorage.setItem('@becoming/journey/v1', nativeData);
+              }
+            } else {
+              var today = new Date().toISOString().slice(0, 10);
+              var seed = JSON.stringify({
+                version: 2,
+                user: { id: "user-champion", name: "Champion", createdAt: today },
+                habits: [
+                  { id: "habit-1", name: "Morning Movement & Pushups", icon: "barbell-outline", category: "Fitness", frequency: [0,1,2,3,4,5,6], priority: "high", durationMinutes: 20, createdAt: today, schedules: [{ effectiveFrom: today, frequency: [0,1,2,3,4,5,6] }], unit: "reps", target: 20 },
+                  { id: "habit-2", name: "Deep Focus & Coding", icon: "flash-outline", category: "Skills", frequency: [0,1,2,3,4,5,6], priority: "high", durationMinutes: 45, createdAt: today, schedules: [{ effectiveFrom: today, frequency: [0,1,2,3,4,5,6] }], unit: "min", target: 45 },
+                  { id: "habit-3", name: "Hydrate & Cold Water Reset", icon: "sunny-outline", category: "Health", frequency: [0,1,2,3,4,5,6], priority: "medium", durationMinutes: 10, createdAt: today, schedules: [{ effectiveFrom: today, frequency: [0,1,2,3,4,5,6] }], unit: "glasses", target: 8 },
+                  { id: "habit-4", name: "Daily Reflection & Journal", icon: "book-outline", category: "Mind", frequency: [0,1,2,3,4,5,6], priority: "medium", durationMinutes: 15, createdAt: today, schedules: [{ effectiveFrom: today, frequency: [0,1,2,3,4,5,6] }] }
+                ],
+                completions: [],
+                journal: [],
+                goals: [{ id: "goal-1", title: "Unbreakable Self-Mastery", category: "Mind", startDate: today, targetDate: "2026-12-31", target: 50, linkedHabitIds: ["habit-1", "habit-2"] }],
+                milestones: [],
+                weeklyTargets: [],
+                affirmations: [{ id: "affirmation-1", text: "I am in full command of my mind, my energy, and my future.", active: true }],
+                moments: [],
+                voiceReflections: [],
+                growth: {},
+                settings: { haptics: true, motion: true, reminders: false },
+                demo: false
+              });
+              localStorage.setItem('@becoming/journey/v1', seed);
+            }
+          }
+        } catch(e) {}
+
+        try {
+          var origSetItem = localStorage.setItem;
+          localStorage.setItem = function(key, val) {
+            origSetItem.apply(this, arguments);
+            if (key === '@becoming/journey/v1' && window.AllianceShield && window.AllianceShield.saveJourney) {
+              try { window.AllianceShield.saveJourney(val); } catch(e) {}
+            }
+          };
+        } catch(e) {}
+      })();
+    </script>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Becoming — See who you are becoming</title>
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  <meta name="theme-color" content="#070707">
+<link rel="icon" href="/favicon.ico" /></head>
+
+  <body>
+    <!-- Use static rendering with Expo Router to support running without JavaScript. -->
+    <noscript>
+      You need to enable JavaScript to run this app.
+    </noscript>
+    <!-- The root element for your Expo app. -->
+    <div id="root"></div>
+  <script src="/_expo/static/js/web/entry-8b9c1014de3489f8ef3639118a60ec5c.js" defer></script>
+</body>
+</html>

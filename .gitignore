@@ -1,0 +1,25 @@
+# Build outputs & toolchains
+GuardianPanic/bin/
+GuardianPanic/obj/
+android-build/
+apk-tools/
+blur-test-*/
+nudenet_pkg/
+
+# Large binaries & build artifacts (published via GitHub Releases)
+*.apk
+*.idsig
+*.onnx
+*.zip
+
+# Signing keys & local secrets
+*.keystore
+*.jks
+*.pfx
+*.key
+.env
+
+# Scratch test files
+*_test.png
+*_preview.html
+capture_screens.js

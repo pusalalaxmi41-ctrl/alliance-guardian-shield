@@ -1,0 +1,334 @@
+<Window x:Class="GuardianPanic.PanicLockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GUARDIAN PANIC LOCK"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="#070A12"
+        AllowsTransparency="False"
+        Closing="Window_Closing"
+        Deactivated="Window_Deactivated"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Grid>
+        <Grid.Background>
+            <RadialGradientBrush GradientOrigin="0.5,0.2" Center="0.5,0.3" RadiusX="0.9" RadiusY="0.9">
+                <GradientStop Color="#131C31" Offset="0.0"/>
+                <GradientStop Color="#070A12" Offset="0.75"/>
+                <GradientStop Color="#04060B" Offset="1.0"/>
+            </RadialGradientBrush>
+        </Grid.Background>
+
+        <!-- Secondary Monitor Simple Shield View -->
+        <StackPanel x:Name="SecondaryScreenPanel"
+                    Visibility="Collapsed"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    MaxWidth="650">
+            <Border Background="#121A2D" BorderBrush="#10B981" BorderThickness="1.5" CornerRadius="20" Padding="48,40">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="🛡 ALLIANCE GUARDIAN SHIELD ACTIVE" Foreground="#10B981" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="SecondaryTimerText" Text="15:00" Foreground="White" FontSize="68" FontWeight="ExtraBold" HorizontalAlignment="Center" Margin="0,0,0,16"/>
+                    <TextBlock x:Name="SecondaryAffirmationText"
+                               Text="Your future is worth more than a momentary impulse."
+                               Foreground="#94A3B8"
+                               FontSize="18"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Primary Monitor Full Motivational Command Lock View + Live Camera Mirror -->
+        <Grid x:Name="PrimaryScreenPanel" Margin="38,26" MaxWidth="1280" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Top Status Banner -->
+            <Border Grid.Row="0" Background="#111827" BorderBrush="#10B981" BorderThickness="1.2" CornerRadius="14" Padding="22,12" Margin="0,0,0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="12" Height="12" Fill="#10B981" Margin="0,0,12,0"/>
+                        <TextBlock x:Name="TriggerReasonBadge"
+                                   Text="GUARDIAN SHIELD ENGAGED — SYSTEM LOCKED"
+                                   Foreground="#F8FAFC"
+                                   FontWeight="Bold"
+                                   FontSize="13.5"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14,5" Margin="0,0,10,0">
+                            <TextBlock x:Name="StreakCounterText" Text="Clean Streak: 0d 0h" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12.5"/>
+                        </Border>
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14,5">
+                            <TextBlock x:Name="UrgesDefeatedText" Text="Urges Defeated: 1" Foreground="#10B981" FontWeight="SemiBold" FontSize="12.5"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Main Content 2-Column Layout -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.05*"/>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="1.25*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Countdown Timer + Live Camera Self-Mirror + Breathing/Challenge -->
+                <Border Grid.Column="0" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="20" Padding="26,22">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="DOPAMINE RESET &amp; SELF-MIRROR"
+                                   Foreground="#64748B"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,0,0,4"/>
+
+                        <TextBlock x:Name="CountdownTimerText"
+                                   Text="15:00"
+                                   Foreground="#F8FAFC"
+                                   FontSize="66"
+                                   FontWeight="ExtraBold"
+                                   FontFamily="Consolas, Segoe UI"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,0,0,8"/>
+
+                        <ProgressBar x:Name="LockProgressBar"
+                                     Width="360"
+                                     Height="7"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="0"
+                                     Foreground="#10B981"
+                                     Background="#1E293B"
+                                     BorderThickness="0"
+                                     Margin="0,0,0,16"/>
+
+                        <!-- LIVE CAMERA AFFIRMATION MIRROR BOX -->
+                        <Border Background="#090D16"
+                                BorderBrush="#38BDF8"
+                                BorderThickness="1.8"
+                                CornerRadius="16"
+                                Width="420"
+                                Height="250"
+                                Margin="0,0,0,14"
+                                ClipToBounds="True">
+                            <Grid>
+                                <!-- Live Webcam Feed Image -->
+                                <Image x:Name="CameraFeedImage"
+                                       Stretch="UniformToFill"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+
+                                <!-- Fallback / Loading Message when camera is off or initializing -->
+                                <StackPanel x:Name="CameraPlaceholderPanel"
+                                            VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Margin="24">
+                                    <TextBlock Text="📷" FontSize="32" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="CameraStatusText"
+                                               Text="Starting Live Mirror Camera... Look Yourself in the Eyes."
+                                               Foreground="#94A3B8"
+                                               FontSize="13"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <!-- Top-Left Live Mirror Badge + Toggle Button -->
+                                <Border Background="#CC0F172A"
+                                        CornerRadius="8"
+                                        Padding="10,4"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        Margin="10,10,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="8" Height="8" Fill="#EF4444" Margin="0,0,6,0"/>
+                                        <TextBlock Text="LOOK IN YOUR EYES &amp; SPEAK ALOUD"
+                                                   Foreground="#F8FAFC"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Button x:Name="ToggleCameraBtn"
+                                        Content="Camera On/Off"
+                                        Click="ToggleCameraBtn_Click"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,8,10,0"
+                                        Padding="8,3"
+                                        Background="#CC1E293B"
+                                        Foreground="#E2E8F0"
+                                        BorderThickness="0"
+                                        FontSize="10"
+                                        Cursor="Hand"/>
+
+                                <!-- Bottom Teleprompter Affirmation Overlay Directly Over Your Face -->
+                                <Border Background="#D90F172A"
+                                        BorderBrush="#10B981"
+                                        BorderThickness="0,1.5,0,0"
+                                        VerticalAlignment="Bottom"
+                                        Padding="14,10">
+                                    <StackPanel>
+                                        <TextBlock Text="REPEAT OUT LOUD TO YOURSELF RIGHT NOW:"
+                                                   Foreground="#34D399"
+                                                   FontSize="10"
+                                                   FontWeight="ExtraBold"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,0,0,3"/>
+                                        <TextBlock x:Name="MirrorAffirmationOverlayText"
+                                                   Text="&quot;I am in full command of my mind, my energy, and my future.&quot;"
+                                                   Foreground="#FFFFFF"
+                                                   FontSize="13.5"
+                                                   FontWeight="Bold"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Guided Breathing + Physical Reset Row -->
+                        <Border Background="#0B211D" BorderBrush="#065F46" BorderThickness="1" CornerRadius="14" Padding="16,12" Width="420">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock x:Name="BreathingPhaseText"
+                                               Text="Inhale Slowly... (4s)"
+                                               Foreground="#38BDF8"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"/>
+                                    <Button Content="Next Challenge ↻"
+                                            Click="NextChallengeButton_Click"
+                                            HorizontalAlignment="Right"
+                                            Background="Transparent"
+                                            Foreground="#6EE7B7"
+                                            BorderThickness="0"
+                                            FontSize="11"
+                                            Cursor="Hand"/>
+                                </Grid>
+                                <TextBlock x:Name="ActionChallengeText"
+                                           Text="Do 20 pushups right now to reset your nervous system."
+                                           Foreground="#ECFDF5"
+                                           FontSize="13.5"
+                                           FontWeight="Medium"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Right Column: Identity Reminder, Why I Started, & Affirmations -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Identity Core Card -->
+                    <Border Grid.Row="0" Background="#131B2E" BorderBrush="#3B82F6" BorderThickness="1.5" CornerRadius="18" Padding="24,20">
+                        <StackPanel>
+                            <TextBlock x:Name="IdentityHeaderText"
+                                       Text="REMEMBER WHO YOU ARE"
+                                       Foreground="#60A5FA"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Margin="0,0,0,6"/>
+                            <TextBlock x:Name="IdentityStatementText"
+                                       Text="I am in full command of my mind, my energy, and my future. I do not trade my long-term purpose, self-respect, and clarity for a hollow, temporary distraction."
+                                       Foreground="#F8FAFC"
+                                       FontSize="18.5"
+                                       FontWeight="Bold"
+                                       LineHeight="26"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Why I Started Card -->
+                    <Border Grid.Row="2" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="18" Padding="24,20">
+                        <StackPanel>
+                            <TextBlock Text="WHY YOU STARTED THIS JOURNEY"
+                                       Foreground="#F59E0B"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Margin="0,0,0,12"/>
+                            <ItemsControl x:Name="WhyReasonsItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="24"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="✦" Foreground="#FBBF24" FontSize="14" FontWeight="Bold" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding}" Foreground="#E2E8F0" FontSize="14.5" LineHeight="21" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Rotating Grounding Affirmation Card (Also Updates Mirror Teleprompter) -->
+                    <Border Grid.Row="4" Background="#161E31" BorderBrush="#10B981" BorderThickness="1.5" CornerRadius="16" Padding="22,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="SPEAK THIS AFFIRMATION INTO THE CAMERA MIRROR" Foreground="#10B981" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <TextBlock x:Name="AffirmationText"
+                                           Text="This urge is just a temporary chemical wave. It will peak and pass—I remain in control."
+                                           Foreground="#F1F5F9"
+                                           FontSize="15.5"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="Next Affirmation ➔"
+                                    Click="NextAffirmationButton_Click"
+                                    VerticalAlignment="Center"
+                                    Margin="16,0,0,0"
+                                    Padding="14,8"
+                                    Background="#059669"
+                                    Foreground="White"
+                                    FontWeight="Bold"
+                                    BorderThickness="0"
+                                    Cursor="Hand"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Footer Bar: Extend Timer Options -->
+            <Border Grid.Row="2" Margin="0,16,0,0" Padding="16,10" Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12">
+                <Grid>
+                    <TextBlock Text="All browsers, Guest/InPrivate modes, and system shortcuts are locked until the countdown completes."
+                               Foreground="#64748B"
+                               FontSize="12.5"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock Text="Need more protection time?" Foreground="#94A3B8" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Content="+5 Min" Click="Add5Min_Click" Padding="14,5" Margin="0,0,8,0" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Cursor="Hand" FontWeight="SemiBold"/>
+                        <Button Content="+15 Min" Click="Add15Min_Click" Padding="14,5" Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0" Cursor="Hand" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,102 @@
+<Window x:Class="GuardianPanic.AffirmationMirrorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Guardian Mirror — Look at Yourself &amp; Speak Your Affirmations"
+        Width="720"
+        Height="560"
+        WindowStartupLocation="CenterScreen"
+        Background="#070B14"
+        Topmost="True"
+        Closing="Window_Closing">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="14"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="14"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0">
+            <StackPanel>
+                <TextBlock Text="🛡 GUARDIAN SELF-RESPECT MIRROR" Foreground="#10B981" FontSize="12" FontWeight="ExtraBold"/>
+                <TextBlock Text="Look yourself in the eyes and speak every word out loud with conviction."
+                           Foreground="#94A3B8"
+                           FontSize="13"/>
+            </StackPanel>
+            <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#111827" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="10" Padding="14,6">
+                <TextBlock x:Name="SpokenCountText" Text="Affirmations Spoken: 0 / 5" Foreground="#38BDF8" FontWeight="Bold" FontSize="12.5"/>
+            </Border>
+        </Grid>
+
+        <!-- Live Mirror Viewport -->
+        <Border Grid.Row="2" Background="#0B0F19" BorderBrush="#10B981" BorderThickness="2" CornerRadius="18" ClipToBounds="True">
+            <Grid>
+                <Image x:Name="MirrorCameraImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+                <StackPanel x:Name="MirrorPlaceholder" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="📷" FontSize="40" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="MirrorStatusText"
+                               Text="Opening your live camera mirror..."
+                               Foreground="#94A3B8"
+                               FontSize="14"/>
+                </StackPanel>
+
+                <!-- Teleprompter Banner Over Mirror -->
+                <Border Background="#E00F172A"
+                        BorderBrush="#38BDF8"
+                        BorderThickness="0,2,0,0"
+                        VerticalAlignment="Bottom"
+                        Padding="22,16">
+                    <StackPanel>
+                        <TextBlock Text="LOOK AT YOUR EYES IN THE CAMERA &amp; SAY OUT LOUD:"
+                                   Foreground="#38BDF8"
+                                   FontSize="11"
+                                   FontWeight="ExtraBold"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,0,0,6"/>
+                        <TextBlock x:Name="CurrentAffirmationText"
+                                   Text="&quot;I am in full command of my mind, my energy, and my future.&quot;"
+                                   Foreground="#FFFFFF"
+                                   FontSize="18"
+                                   FontWeight="ExtraBold"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Action Bar -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Button Grid.Column="0"
+                    Content="✓ I Looked in My Eyes &amp; Spoke This Out Loud — Next Affirmation ➔"
+                    Click="SpeakNext_Click"
+                    Background="#059669"
+                    Foreground="White"
+                    FontWeight="ExtraBold"
+                    FontSize="14"
+                    Padding="20,12"
+                    Margin="0,0,12,0"
+                    BorderThickness="0"
+                    Cursor="Hand"/>
+
+            <Button Grid.Column="1"
+                    Content="Close Mirror"
+                    Click="Close_Click"
+                    Background="#1E293B"
+                    Foreground="#CBD5E1"
+                    FontWeight="SemiBold"
+                    FontSize="13"
+                    Padding="18,12"
+                    BorderThickness="0"
+                    Cursor="Hand"/>
+        </Grid>
+    </Grid>
+</Window>

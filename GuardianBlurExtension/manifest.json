@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Guardian AI Body-Region Image Blur Shield",
+  "version": "2.0.0",
+  "description": "Automatically detects and blurs female body regions with revealing/short clothing (top, midriff, legs) per-image while keeping normal faces and men untouched.",
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

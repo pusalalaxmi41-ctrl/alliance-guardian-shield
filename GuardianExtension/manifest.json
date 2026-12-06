@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Alliance Guardian AI Blur & Anti-Trigger Shield",
+  "version": "2.0.0",
+  "description": "Automatically detects and blurs revealing/skin-heavy images and videos in real time before they can trigger an urge.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

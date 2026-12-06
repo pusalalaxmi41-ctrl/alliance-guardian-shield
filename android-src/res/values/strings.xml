@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alliance Shield Pet</string>
+    <string name="acc_desc">Alliance Guardian Shield: Detects restricted keywords when typed in browsers and automatically activates the 15-minute or 30-minute Panic Lock.</string>
+</resources>
