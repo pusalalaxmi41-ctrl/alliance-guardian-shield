@@ -52,7 +52,8 @@ public class MobileSyncServer : IDisposable
         {
             try
             {
-                _tcpListener = new TcpListener(IPAddress.Any, Port);
+                var bindAddress = _config.EnableLegacyRemoteControl ? IPAddress.Any : IPAddress.Loopback;
+                _tcpListener = new TcpListener(bindAddress, Port);
                 _tcpListener.Start();
 
                 while (!token.IsCancellationRequested)
@@ -167,6 +168,12 @@ public class MobileSyncServer : IDisposable
                 }
                 else if (pathOnly == "/api/phone-command")
                 {
+                    if (!_config.EnableLegacyRemoteControl)
+                    {
+                        string denied = JsonSerializer.Serialize(new { ok = false, error = "Legacy unauthenticated remote control is disabled." });
+                        await WriteResponseAsync(stream, "403 Forbidden", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(denied));
+                        return;
+                    }
                     var latest = AppConfig.Load();
                     string action = "";
                     int mins = 15;
@@ -305,6 +312,12 @@ public class MobileSyncServer : IDisposable
                 }
                 else if (pathOnly == "/api/trigger")
                 {
+                    if (!_config.EnableLegacyRemoteControl)
+                    {
+                        string denied = JsonSerializer.Serialize(new { ok = false, error = "Legacy unauthenticated trigger endpoint is disabled." });
+                        await WriteResponseAsync(stream, "403 Forbidden", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(denied));
+                        return;
+                    }
                     int minutes = _config.AutoLockDurationMinutes;
                     string reason = "Phone Panic Shield Triggered";
 
@@ -396,10 +409,10 @@ public class MobileSyncServer : IDisposable
                 }
                 else if (pathOnly == "/becoming" || pathOnly.StartsWith("/becoming/") || pathOnly.StartsWith("/_expo/") || pathOnly.StartsWith("/assets/"))
                 {
-                    string becomingDir = @"c:\work\guardian-panic\android-src\assets\becoming";
+                    string becomingDir = Path.Combine(AppContext.BaseDirectory, "becoming");
                     if (!Directory.Exists(becomingDir))
                     {
-                        becomingDir = @"C:\projects\becoming\dist";
+                        becomingDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "android-src", "assets", "becoming"));
                     }
                     string subPath;
                     if (pathOnly == "/becoming" || pathOnly == "/becoming/")

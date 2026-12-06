@@ -89,8 +89,7 @@ public class GuardianService : IDisposable
                 }
                 else
                 {
-                    using var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-                    runKey?.DeleteValue("GuardianPanic", throwOnMissingValue: false);
+                    RestoreAppOwnedStartupSettingsOnly();
                 }
             }
         }
@@ -112,6 +111,31 @@ public class GuardianService : IDisposable
         {
             // Normal if not running as Administrator
         }
+    }
+
+    public static void RestoreAppOwnedStartupSettingsOnly()
+    {
+        try
+        {
+            using var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            runKey?.DeleteValue("GuardianPanic", throwOnMissingValue: false);
+
+            string startupVbs = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                "GuardianPanicLaunch.vbs");
+            if (System.IO.File.Exists(startupVbs))
+                System.IO.File.Delete(startupVbs);
+
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = "/Delete /TN \"GuardianPanicShield_Watchdog\" /F",
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+            p?.WaitForExit(1500);
+        }
+        catch { }
     }
 
     private static void EnsureStartupShortcut(string exePath)

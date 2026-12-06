@@ -54,6 +54,8 @@ public class AppConfig
     public bool KillOffendingBrowserOnTrigger { get; set; } = true;
     public bool EnableLiveSkinImageBlur { get; set; } = false;
     public bool HideFloatingPetWidget { get; set; } = false;
+    // Disabled by default during cutover to authenticated device pairing
+    public bool EnableLegacyRemoteControl { get; set; } = false;
 
     // Persistent lock state in case of reboot or hard power-off during active lock
     public bool IsCurrentlyLocked { get; set; } = false;
@@ -183,6 +185,9 @@ public class AppConfig
 
     public void PublishPhoneSyncToCloud()
     {
+        if (!EnableLegacyRemoteControl)
+            return;
+
         string payload = BuildCompactSyncLine();
         _ = System.Threading.Tasks.Task.Run(async () =>
         {

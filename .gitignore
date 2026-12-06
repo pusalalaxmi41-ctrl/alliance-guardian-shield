@@ -1,13 +1,24 @@
 # Build outputs & toolchains
+.gradle/
+build/
+android-app/build/
 GuardianPanic/bin/
 GuardianPanic/obj/
+GuardianPanic.Tests/bin/
+GuardianPanic.Tests/obj/
 android-build/
 apk-tools/
 blur-test-*/
 nudenet_pkg/
 
+# Local SDK & secret signing properties (NEVER commit credentials)
+local.properties
+keystore.properties
+signing.properties
+
 # Large binaries & build artifacts (published via GitHub Releases)
 *.apk
+*.aab
 *.idsig
 *.onnx
 *.zip
@@ -18,6 +29,9 @@ nudenet_pkg/
 *.pfx
 *.key
 .env
+
+# Allow Gradle Wrapper JAR
+!gradle/wrapper/gradle-wrapper.jar
 
 # Scratch test files
 *_test.png
