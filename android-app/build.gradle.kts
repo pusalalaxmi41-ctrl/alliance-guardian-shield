@@ -1,4 +1,4 @@
-import java.io.FileInputStream
+import java.io.StringReader
 import java.util.Properties
 
 plugins {
@@ -14,7 +14,8 @@ val externalSigningCandidates = listOfNotNull(
     System.getenv("LOCALAPPDATA")?.let { File(it, "GuardianPanic/signing.properties") }
 )
 externalSigningCandidates.firstOrNull { it.exists() }?.let { propFile ->
-    FileInputStream(propFile).use { signingProps.load(it) }
+    val cleaned = propFile.readText(Charsets.UTF_8).trimStart('\uFEFF')
+    signingProps.load(StringReader(cleaned))
 }
 
 val releaseStoreFilePath: String? =
