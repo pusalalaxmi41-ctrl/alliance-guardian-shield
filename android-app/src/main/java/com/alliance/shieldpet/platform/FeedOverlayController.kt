@@ -1,14 +1,11 @@
 package com.alliance.shieldpet.platform
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -18,14 +15,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.alliance.shieldpet.MainActivity
-import com.alliance.shieldpet.domain.ActiveSessionSnapshot
+import com.alliance.shieldpet.domain.FeedAllowanceSnapshot
 
-/**
- * Renders the non-intercepting top Feed Pill and the user-controlled Feed Cover
- * strictly inside positively identified selected feeds when a session with
- * feedRemindersEnabled == true is active.
- */
+// Owned by the accessibility service. All UI transitions run on the main thread.
 class FeedOverlayController(
     private val context: Context,
     private val onReturnToTask: () -> Unit,
@@ -34,7 +26,6 @@ class FeedOverlayController(
     private val onIncorrectMatch: () -> Unit,
     private val onEndSession: () -> Unit
 ) {
-    private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
 
     private var pillView: LinearLayout? = null
@@ -48,95 +39,75 @@ class FeedOverlayController(
     private var coverReturnBtn: Button? = null
     private var coverBreakBtn: Button? = null
     private var coverExtendBtn: Button? = null
+    private var coverEndBtn: Button? = null
+    private var coverDismissBtn: Button? = null
     private var isCoverAttached = false
 
     private var lastAnnouncedThresholdSec: Int = -1
-
-    @Volatile
-    var isFeedCoverFeatureFlagEnabled: Boolean = false
 
     fun attachWindowManager(wm: WindowManager) {
         windowManager = wm
     }
 
-    fun render(snapshot: ActiveSessionSnapshot?) {
-        mainHandler.post {
-            renderOnMainThread(snapshot)
-        }
-    }
-
     fun clearAll() {
-        mainHandler.post {
-            detachPill()
-            detachCover()
-            lastAnnouncedThresholdSec = -1
-        }
+        detachPill()
+        detachCover()
+        lastAnnouncedThresholdSec = -1
     }
 
-    private fun renderOnMainThread(snapshot: ActiveSessionSnapshot?) {
+    fun showBlock(title: String, detail: String, dark: Boolean, chrome: Boolean) {
         val wm = windowManager ?: return
-        val feed = snapshot?.feedAllowance
+        detachPill()
+        ensureCoverAttached(wm, dark)
+        coverHeaderText?.text = title
+        coverTaskText?.text = detail
+        coverSubtitleView?.text = "You can change this rule or end protection in Shield."
+        coverReturnBtn?.text = "Open Shield"
+        coverBreakBtn?.visibility = View.GONE
+        coverExtendBtn?.visibility = View.GONE
+        coverEndBtn?.visibility = View.GONE
+        coverDismissBtn?.text = "Go back in Chrome"
+        coverDismissBtn?.visibility = if (chrome) View.VISIBLE else View.GONE
+    }
 
-        if (snapshot == null || !snapshot.isActiveOnDevice || !snapshot.feedRemindersEnabled || feed == null) {
-            detachPill()
-            detachCover()
-            lastAnnouncedThresholdSec = -1
+    fun renderFeed(
+        feed: FeedAllowanceSnapshot?,
+        returnLabel: String,
+        task: String?,
+        windDown: Boolean,
+        coverEnabled: Boolean
+    ) {
+        val wm = windowManager ?: return
+        if (feed == null || (!feed.shouldShowPill && !feed.shouldShowCover)) {
+            clearAll()
             return
         }
-
-        val remSec = ((feed.remainingAllowanceMs + 999L) / 1000L).toInt().coerceAtLeast(0)
-
-        if (feed.shouldShowPill) {
-            detachCover()
-            ensurePillAttached(wm)
-            val mins = remSec / 60
-            val secs = remSec % 60
-            val timeFormatted = String.format("%d:%02d", mins, secs)
-            val feedName = feed.activeFeedLabel ?: "Feed"
-            pillLabelText?.text = "$feedName · $timeFormatted left"
-            pillReturnBtn?.text = if (snapshot.isWindDown) "Wind-down" else "Return to task"
-
-            // Meaningful TalkBack announcements ONLY at 60s, 30s, 10s (never every second!)
-            if (remSec in setOf(60, 30, 10) && lastAnnouncedThresholdSec != remSec) {
-                lastAnnouncedThresholdSec = remSec
-                pillView?.announceForAccessibility("$feedName allowance: $remSec seconds remaining.")
-            }
-        } else if (feed.shouldShowCover && isFeedCoverFeatureFlagEnabled) {
+        val seconds = (feed.remainingAllowanceMs + 999L) / 1000L
+        val name = feed.activeFeedLabel ?: "Feed"
+        if (feed.shouldShowCover && coverEnabled) {
             detachPill()
-            ensureCoverAttached(wm, snapshot.isWindDown)
-            val taskName = snapshot.taskTitle?.takeIf { it.isNotBlank() } ?: snapshot.presetName
-            val feedName = feed.activeFeedLabel ?: "Selected feed"
-            coverHeaderText?.text = "$feedName allowance finished"
-            coverTaskText?.text = if (snapshot.isWindDown) {
-                "Preset: ${snapshot.presetName} · Ready to rest"
-            } else {
-                "Current task: $taskName (${snapshot.presetName})"
-            }
-            coverReturnBtn?.text = snapshot.returnActionLabel
-            coverBreakBtn?.visibility = if (snapshot.isWindDown) View.GONE else View.VISIBLE
-            if (feed.extensionUsed) {
-                coverExtendBtn?.visibility = View.GONE
-            } else {
-                coverExtendBtn?.visibility = View.VISIBLE
-                coverExtendBtn?.text = "Two more minutes (1 left)"
-            }
-
-            if (lastAnnouncedThresholdSec != 0) {
-                lastAnnouncedThresholdSec = 0
-                coverView?.announceForAccessibility(
-                    "Feed allowance expired. Current task: $taskName. Choose return to task, take a break, or end session."
-                )
-            }
-        } else if (feed.shouldShowCover && !isFeedCoverFeatureFlagEnabled) {
-            // Cover is gated behind feature flag until verified on physical phone: show non-blocking expired pill instead
-            detachCover()
-            ensurePillAttached(wm)
-            val feedName = feed.activeFeedLabel ?: "Feed"
-            pillLabelText?.text = "$feedName · 0:00 (cover flag off)"
-            pillReturnBtn?.text = snapshot.returnActionLabel
+            ensureCoverAttached(wm, windDown)
+            coverHeaderText?.text = "Time to leave $name"
+            coverTaskText?.text = task ?: "Your two minutes are up."
+            coverSubtitleView?.text = "What would you like to do next?"
+            coverReturnBtn?.text = returnLabel
+            coverBreakBtn?.visibility = if (windDown) View.GONE else View.VISIBLE
+            coverExtendBtn?.visibility = if (feed.extensionUsed) View.GONE else View.VISIBLE
+            coverEndBtn?.visibility = if (task == null) View.GONE else View.VISIBLE
+            coverDismissBtn?.text = "Dismiss this incorrect match"
+            coverDismissBtn?.visibility = View.VISIBLE
         } else {
-            detachPill()
             detachCover()
+            ensurePillAttached(wm)
+            pillLabelText?.text = "$name · " + String.format("%d:%02d", seconds / 60, seconds % 60)
+            pillLabelText?.setTextColor(Color.parseColor(if (seconds <= 30) "#92400E" else "#1F2421"))
+            pillReturnBtn?.text = returnLabel
+        }
+        val threshold = seconds.toInt()
+        if (threshold in listOf(60, 30, 10, 0) && lastAnnouncedThresholdSec != threshold) {
+            lastAnnouncedThresholdSec = threshold
+            val visible = if (isCoverAttached) coverView else pillView
+            visible?.announceForAccessibility("$name · $seconds seconds remaining")
         }
     }
 
@@ -178,7 +149,7 @@ class FeedOverlayController(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.OPAQUE
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
@@ -230,7 +201,7 @@ class FeedOverlayController(
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            minHeight = dp(36)
+            minHeight = dp(48)
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
@@ -239,7 +210,6 @@ class FeedOverlayController(
             }
             setOnClickListener {
                 onReturnToTask()
-                openMainApp()
             }
         }
         pillReturnBtn = returnChip
@@ -287,7 +257,6 @@ class FeedOverlayController(
         val primaryBtn = makeCoverButton("Return to my task", "#4A6B5D", "#FFFFFF").apply {
             setOnClickListener {
                 onReturnToTask()
-                openMainApp()
             }
         }
         coverReturnBtn = primaryBtn
@@ -314,6 +283,7 @@ class FeedOverlayController(
                 onIncorrectMatch()
             }
         }
+        coverDismissBtn = incorrectBtn
         root.addView(incorrectBtn)
 
         val endBtn = makeCoverButton("End session", "#FDE8E8", "#991B1B").apply {
@@ -321,6 +291,7 @@ class FeedOverlayController(
                 onEndSession()
             }
         }
+        coverEndBtn = endBtn
         root.addView(endBtn)
 
         scroll.addView(root)
@@ -353,19 +324,10 @@ class FeedOverlayController(
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(52)
+                ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 bottomMargin = dp(12)
             }
-        }
-    }
-
-    private fun openMainApp() {
-        runCatching {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            context.startActivity(intent)
         }
     }
 

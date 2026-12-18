@@ -13,6 +13,9 @@ import com.alliance.shieldpet.domain.SupportedFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -33,48 +36,24 @@ class AppRuntimeGraph private constructor(appContext: Context) {
         classifier = classifier
     )
 
-    val overlayController = FeedOverlayController(
-        context = appContext,
-        onReturnToTask = {
-            // Leaving feed & returning to app naturally resumes a feed-paused session
-        },
-        onTakeABreak = {
-            val res = sessionCoordinator.takeABreakFromFeedCover()
-            if (res is com.alliance.shieldpet.domain.SessionTransitionResult.Success) {
-                renderOverlay(res.snapshot)
-            }
-        },
-        onAllowTwoMoreMinutes = {
-            sessionCoordinator.grantFeedExtension()
-            renderOverlay(sessionCoordinator.session.value)
-        },
-        onIncorrectMatch = {
-            val next = sessionCoordinator.dismissIncorrectFeedMatch()
-            renderOverlay(next)
-        },
-        onEndSession = {
-            val cur = sessionCoordinator.session.value
-            val res = sessionCoordinator.endSessionEarly("Ended from feed cover")
-            if (res is com.alliance.shieldpet.domain.SessionTransitionResult.Success) {
-                renderOverlay(res.snapshot)
-                if (cur != null) {
-                    appScope.launch(Dispatchers.IO) {
-                        repository.commitFinishedFocusSession(
-                            snapshot = res.snapshot,
-                            primaryDayKey = dayTracker.todayKey.value
-                        )
-                        sessionCoordinator.clearFinishedSession()
-                    }
-                }
-            }
-        }
-    )
+    val shield = ShieldStore(appContext)
+    val reminder = BedtimeReminder(appContext)
+    @Volatile var coverEnabled = false
+    @Volatile var shadowMode = false
 
     init {
         appScope.launch(Dispatchers.IO) {
+            val schedule = shield.rules.map { it.releaseTime to it.skippedNight }.distinctUntilChanged()
+            combine(repository.dao.observeBedtimePlan(), schedule) { plan, _ -> plan }.collect { plan ->
+                shield.plan.value = plan
+                reminder.refresh(plan, shield.rules.value)
+            }
+        }
+        appScope.launch(Dispatchers.IO) {
             val prefs = repository.ensureInitialized()
             dayTracker.updateZoneProspectively(DayCalendarEngine.parseZoneOrDefault(prefs.timeZoneId))
-            overlayController.isFeedCoverFeatureFlagEnabled = prefs.feedCoverFeatureFlagEnabled
+            coverEnabled = prefs.feedCoverFeatureFlagEnabled
+            shadowMode = prefs.shadowFeedMode
             refreshClassifierFromPrefs(prefs.enabledFeedsCsv, prefs.explicitAppWidePackagesJson)
 
             // Recover any active Study/Work/Wind-down session persisted prior to process death or restart
@@ -114,10 +93,6 @@ class AppRuntimeGraph private constructor(appContext: Context) {
             }
         }
         classifier.explicitAppWidePackages = appWideMap
-    }
-
-    private fun renderOverlay(snapshot: com.alliance.shieldpet.domain.ActiveSessionSnapshot?) {
-        overlayController.render(snapshot)
     }
 
     companion object {

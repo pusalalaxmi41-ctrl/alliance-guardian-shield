@@ -49,6 +49,7 @@ import java.time.DayOfWeek
 import java.util.UUID
 
 enum class MainTab {
+    SHIELD,
     TODAY,
     FOCUS,
     HISTORY,
@@ -99,9 +100,11 @@ data class PlannerUiState(
 class PlannerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val graph = AppRuntimeGraph.get(application)
+    val shield = graph.shield
+    val reminder = graph.reminder
     private val repository: PlannerRepository = graph.repository
 
-    private val _selectedTab = MutableStateFlow(MainTab.TODAY)
+    private val _selectedTab = MutableStateFlow(MainTab.SHIELD)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
 
     private val _isAccessibilityOn = MutableStateFlow(checkAccessibilityServiceEnabled(application))
@@ -253,6 +256,10 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val today = graph.dayTracker.refreshToday()
         _isAccessibilityOn.value = checkAccessibilityServiceEnabled(getApplication())
         graph.sessionCoordinator.onTick()
+        viewModelScope.launch(Dispatchers.IO) {
+            shield.refreshUninstallStatus()
+            shield.plan.value?.let { reminder.refresh(it, shield.rules.value) }
+        }
         refreshWeeklyReviewFor(uiState.value.selectedHistoryDayKey.ifBlank { today })
     }
 
@@ -570,7 +577,6 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun pauseSession() {
         val res = graph.sessionCoordinator.pauseManual()
-        graph.overlayController.clearAll()
         if (res is SessionTransitionResult.Success) {
             viewModelScope.launch(Dispatchers.IO) {
                 repository.checkpointActiveFocusSession(res.snapshot, graph.dayTracker.todayKey.value)
@@ -600,7 +606,6 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun finishSessionToSummary() {
         val res = graph.sessionCoordinator.finishSession()
         if (res is SessionTransitionResult.Success) {
-            graph.overlayController.clearAll()
         }
     }
 
@@ -649,7 +654,6 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun endSessionEarlyConfirmed() {
         val res = graph.sessionCoordinator.endSessionEarly("Ended early by owner")
         if (res is SessionTransitionResult.Success) {
-            graph.overlayController.clearAll()
             viewModelScope.launch(Dispatchers.IO) {
                 repository.commitFinishedFocusSession(
                     snapshot = res.snapshot,
@@ -682,17 +686,26 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveBedtimeSchedule(plannedHm: String, days: Set<Int>, reminderEnabled: Boolean) {
+    fun saveBedtimeSchedule(plannedHm: String, days: Set<Int>, reminderEnabled: Boolean, end: java.time.LocalTime, block: Boolean) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
-            val zoneId = graph.dayTracker.zone.value.id
-            repository.saveBedtimePlan(
-                plannedLocalTimeHm = plannedHm,
-                daysOfWeekZeroSun = days,
-                timeZoneId = zoneId,
-                reminderEnabled = reminderEnabled,
-                reminderStatus = if (reminderEnabled) "Scheduled ($zoneId)" else "Off"
-            )
-            postMessage("Saved bedtime schedule ($plannedHm).")
+            try {
+                val zoneId = graph.dayTracker.zone.value.id
+                val saved = repository.saveBedtimePlan(
+                    plannedLocalTimeHm = plannedHm,
+                    daysOfWeekZeroSun = days,
+                    timeZoneId = zoneId,
+                    reminderEnabled = reminderEnabled,
+                    reminderStatus = if (reminderEnabled) "Requested" else "Off"
+                )
+                shield.update { it.copy(releaseTime = end, bedtimeEnabled = block, skippedNight = null) }
+                reminder.refresh(saved, shield.rules.value)
+                postMessage("Saved bedtime schedule ($plannedHm).")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                postMessage("Couldn’t save bedtime. Check your schedule and try again.", isError = true)
+            }
         }
     }
 
@@ -782,10 +795,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateTimeZone(newZoneIdStr: String) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             val zone = DayCalendarEngine.parseZoneOrDefault(newZoneIdStr)
             val prefs = repository.ensureInitialized()
             repository.dao.upsertPreferences(prefs.copy(timeZoneId = zone.id))
+            repository.dao.getBedtimePlan()?.let { plan ->
+                repository.dao.upsertBedtimePlan(plan.copy(
+                    timeZoneId = zone.id, updatedAtEpochMs = graph.clock.nowEpochMs()
+                ))
+            }
             val newToday = graph.dayTracker.updateZoneProspectively(zone)
             refreshWeeklyReviewFor(newToday)
             postMessage("Time zone set to ${zone.id} (historical dates preserved).")
@@ -798,6 +817,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         shadowMode: Boolean,
         coverFlagOn: Boolean = uiState.value.preferences?.feedCoverFeatureFlagEnabled == true
     ) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             val tokens = buildList {
                 if (reelsOn) add("INSTAGRAM_REELS")
@@ -811,7 +831,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     feedCoverFeatureFlagEnabled = coverFlagOn
                 )
             )
-            graph.overlayController.isFeedCoverFeatureFlagEnabled = coverFlagOn
+            graph.coverEnabled = coverFlagOn
+            graph.shadowMode = shadowMode
             graph.refreshClassifierFromPrefs(tokens, prefs.explicitAppWidePackagesJson)
             postMessage("Updated feed reminder settings.")
         }
@@ -868,7 +889,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun buildExportJson(): String = repository.exportBackupJson()
 
+    fun canChangeShield(): Boolean {
+        if (!shield.rules.value.changesPaused(System.currentTimeMillis())) return true
+        selectTab(MainTab.SHIELD)
+        postMessage("Protect Panic is on. Wait for the timer or choose End Panic early.")
+        return false
+    }
+
     fun importBackupJson(rawJson: String) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 repository.importBackupJson(rawJson, graph.dayTracker.todayKey.value)
@@ -882,8 +911,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteData(deleteLocal: Boolean, deleteSynced: Boolean) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteScopedData(deleteLocal = deleteLocal, queueRemoteSyncedDelete = deleteSynced)
+            if (deleteLocal) {
+                shield.clearLocalData()
+                reminder.refresh(null, shield.rules.value)
+            }
             refreshWeeklyReviewFor(graph.dayTracker.todayKey.value)
             postMessage("Completed requested data deletion.")
         }
