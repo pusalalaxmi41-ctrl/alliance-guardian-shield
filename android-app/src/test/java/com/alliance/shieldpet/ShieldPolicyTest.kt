@@ -149,4 +149,29 @@ class ShieldPolicyTest {
         assertEquals(PauseReason.MANUAL_USER, paused.pauseReason)
         assertEquals(11000L, paused.focusedElapsedMs)
     }
+
+    @Test fun protectionAppliesOnlyWhileOptedInAndPanicIsActive() {
+        val now = fridayStart.toEpochMilli()
+        val plain = ShieldRules().startPanic(now)
+        assertFalse(plain.changesPaused(now))
+        assertTrue(plain.mayEndPanic(now, 0, null))
+        val active = plain.copy(protectPanic = true)
+        assertTrue(active.changesPaused(now))
+        assertFalse(active.mayEndPanic(now, 50_000L, null))
+        assertFalse(active.changesPaused(active.panicUntil))
+        assertTrue(active.mayEndPanic(active.panicUntil, 0, null))
+    }
+
+    @Test fun earlyExitNeedsThirtyElapsedSecondsAndBelongsToOnePanic() {
+        val now = fridayStart.toEpochMilli()
+        val active = ShieldRules(protectPanic = true).startPanic(now)
+        val request = PanicExitRequest(active.panicUntil, 1000L)
+        assertEquals(30L, request.secondsLeft(1000L))
+        assertEquals(1L, request.secondsLeft(30_999L))
+        assertFalse(active.mayEndPanic(now + 60_000L, 30_999L, request))
+        assertTrue(active.mayEndPanic(now + 30_000L, 31_000L, request))
+        assertFalse(active.mayEndPanic(now, 500L, request))
+        val next = active.startPanic(active.panicUntil)
+        assertFalse(next.mayEndPanic(active.panicUntil, 99_000L, request))
+    }
 }

@@ -59,7 +59,7 @@ class BedtimeReminder(private val context: Context) {
         status.value = when {
             plan?.reminderEnabled != true -> "Reminders off"
             !canNotify() -> "Notifications disabled · check Android settings"
-            next == null || hours == null -> "Check your bedtime and weekdays"
+            next == null -> "Check your bedtime and weekdays"
             else -> schedule(next, hours.zone)
         }
     }

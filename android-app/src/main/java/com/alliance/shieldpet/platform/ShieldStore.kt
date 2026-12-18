@@ -1,6 +1,9 @@
 package com.alliance.shieldpet.platform
 
+import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.os.SystemClock
+import com.alliance.shieldpet.domain.PanicExitRequest
 import com.alliance.shieldpet.data.local.BedtimePlanEntity
 import com.alliance.shieldpet.domain.QuietHours
 import com.alliance.shieldpet.domain.ShieldRules
@@ -34,6 +37,7 @@ class ShieldStore(context: Context) {
             alwaysBlocked = apps("always"),
             panicUntil = prefs.getLong("panicUntil", 0L),
             panicMinutes = prefs.getInt("panicMinutes", 15),
+            protectPanic = prefs.getBoolean("protectPanic", false),
             bedtimeEnabled = prefs.getBoolean("bedtime", false),
             releaseTime = LocalTime.ofSecondOfDay(prefs.getLong("endSec", 7 * 3600L)),
             skippedNight = prefs.getString("skip", null),
@@ -47,9 +51,25 @@ class ShieldStore(context: Context) {
     val connected = MutableStateFlow(false)
     val plan = MutableStateFlow<BedtimePlanEntity?>(null)
 
+    // Read the OS policy for this package only. No device administrator enrollment.
+    private val devicePolicy = context.getSystemService(DevicePolicyManager::class.java)
+    private val packageId = context.packageName
+    val uninstallBlocked = MutableStateFlow<Boolean?>(null)
+
+    fun refreshUninstallStatus() {
+        uninstallBlocked.value = runCatching {
+            devicePolicy?.isUninstallBlocked(null, packageId)
+        }.getOrNull()
+    }
+
     @Synchronized
     fun update(change: (ShieldRules) -> ShieldRules) {
-        val next = change(mutableRules.value)
+        if (!mutableRules.value.changesPaused(System.currentTimeMillis())) {
+            save(change(mutableRules.value))
+        }
+    }
+
+    private fun save(next: ShieldRules) {
         if (next == mutableRules.value) return
         prefs.edit()
             .putBoolean("everyday", next.everyday)
@@ -57,6 +77,7 @@ class ShieldStore(context: Context) {
             .putStringSet("always", next.alwaysBlocked.map { it.packageId }.toSet())
             .putLong("panicUntil", next.panicUntil)
             .putInt("panicMinutes", next.panicMinutes)
+            .putBoolean("protectPanic", next.protectPanic)
             .putBoolean("bedtime", next.bedtimeEnabled)
             .putLong("endSec", next.releaseTime.toSecondOfDay().toLong())
             .putString("skip", next.skippedNight)
@@ -70,10 +91,17 @@ class ShieldStore(context: Context) {
 
     fun startPanic(minutes: Int) = update { it.startPanic(System.currentTimeMillis(), minutes) }
 
-    fun endPanic() = update { it.copy(panicUntil = 0) }
+    @Synchronized
+    fun endPanic(request: PanicExitRequest?) {
+        val current = mutableRules.value
+        if (current.mayEndPanic(System.currentTimeMillis(), SystemClock.elapsedRealtime(), request)) {
+            save(current.copy(panicUntil = 0))
+        }
+    }
 
     @Synchronized
     fun clearLocalData() {
+        if (mutableRules.value.changesPaused(System.currentTimeMillis())) return
         prefs.edit().clear().apply()
         mutableRules.value = ShieldRules()
     }

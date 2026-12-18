@@ -257,6 +257,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         _isAccessibilityOn.value = checkAccessibilityServiceEnabled(getApplication())
         graph.sessionCoordinator.onTick()
         viewModelScope.launch(Dispatchers.IO) {
+            shield.refreshUninstallStatus()
             shield.plan.value?.let { reminder.refresh(it, shield.rules.value) }
         }
         refreshWeeklyReviewFor(uiState.value.selectedHistoryDayKey.ifBlank { today })
@@ -686,6 +687,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun saveBedtimeSchedule(plannedHm: String, days: Set<Int>, reminderEnabled: Boolean, end: java.time.LocalTime, block: Boolean) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val zoneId = graph.dayTracker.zone.value.id
@@ -793,6 +795,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateTimeZone(newZoneIdStr: String) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             val zone = DayCalendarEngine.parseZoneOrDefault(newZoneIdStr)
             val prefs = repository.ensureInitialized()
@@ -814,6 +817,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         shadowMode: Boolean,
         coverFlagOn: Boolean = uiState.value.preferences?.feedCoverFeatureFlagEnabled == true
     ) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             val tokens = buildList {
                 if (reelsOn) add("INSTAGRAM_REELS")
@@ -885,7 +889,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun buildExportJson(): String = repository.exportBackupJson()
 
+    fun canChangeShield(): Boolean {
+        if (!shield.rules.value.changesPaused(System.currentTimeMillis())) return true
+        selectTab(MainTab.SHIELD)
+        postMessage("Protect Panic is on. Wait for the timer or choose End Panic early.")
+        return false
+    }
+
     fun importBackupJson(rawJson: String) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 repository.importBackupJson(rawJson, graph.dayTracker.todayKey.value)
@@ -899,6 +911,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteData(deleteLocal: Boolean, deleteSynced: Boolean) {
+        if (!canChangeShield()) return
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteScopedData(deleteLocal = deleteLocal, queueRemoteSyncedDelete = deleteSynced)
             if (deleteLocal) {

@@ -322,7 +322,7 @@ fun PersonalDashboardApp(
                     onToggleAutoJoin = { viewModel.updateAutoJoin(it) },
                     onSyncNow = { viewModel.runManualSync() },
                     onExport = onExportBackup,
-                    onImport = onImportBackup,
+                    onImport = { if (viewModel.canChangeShield()) onImportBackup() },
                     onDeleteData = { local, synced -> viewModel.deleteData(local, synced) }
                 )
             }

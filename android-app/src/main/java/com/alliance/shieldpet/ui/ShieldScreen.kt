@@ -3,6 +3,8 @@ package com.alliance.shieldpet.ui
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
+import com.alliance.shieldpet.domain.PanicExitRequest
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +40,8 @@ fun ShieldScreen(model: PlannerViewModel, state: PlannerUiState, padding: Paddin
     val rules by store.rules.collectAsState()
     val connected by store.connected.collectAsState()
     val context = LocalContext.current
+    val uninstallBlocked by store.uninstallBlocked.collectAsState()
+    var exitRequest by remember(rules.panicUntil) { mutableStateOf<PanicExitRequest?>(null) }
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(rules.panicUntil) {
         while (true) {
@@ -45,6 +49,7 @@ fun ShieldScreen(model: PlannerViewModel, state: PlannerUiState, padding: Paddin
             delay(if (now.toEpochMilli() < rules.panicUntil) 1000L else 15_000L)
         }
     }
+    val guarded = rules.changesPaused(now.toEpochMilli())
     val left = (rules.panicUntil - now.toEpochMilli() + 999) / 1000
     val hours = state.bedtimePlan?.hours(rules.releaseTime)
     val night = hours?.activeNight(now)
@@ -75,7 +80,25 @@ fun ShieldScreen(model: PlannerViewModel, state: PlannerUiState, padding: Paddin
                         Text(String.format(Locale.ROOT, "%02d:%02d", left / 60, left % 60),
                             style = MaterialTheme.typography.displayMedium)
                         Text(if (connected) "Paused · $selected" else "Timer only · app access is off")
-                        Button(onClick = store::endPanic, modifier = Modifier.fillMaxWidth()) { Text("End Panic") }
+                        val pending = exitRequest
+                        if (guarded && pending != null) {
+                            val wait = pending.secondsLeft(SystemClock.elapsedRealtime())
+                            Text("Take a moment. Your timer will keep running unless you confirm.")
+                            Button(onClick = { store.endPanic(pending) }, enabled = wait == 0L,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(if (wait > 0L) "Confirm in ${wait}s" else "Confirm end Panic")
+                            }
+                            OutlinedButton(onClick = { exitRequest = null }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Keep Panic on", color = Color.White)
+                            }
+                        } else {
+                            Button(onClick = {
+                                if (guarded) exitRequest = PanicExitRequest(rules.panicUntil, SystemClock.elapsedRealtime())
+                                else store.endPanic(null)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (guarded) "End Panic early · 30s wait" else "End Panic")
+                            }
+                        }
                     } else {
                         Text(if (selected.isEmpty()) "Choose apps below to use Panic." else "Panic pauses $selected.",
                             style = MaterialTheme.typography.bodyLarge)
@@ -114,6 +137,31 @@ fun ShieldScreen(model: PlannerViewModel, state: PlannerUiState, padding: Paddin
                 }) { Text("Open accessibility settings") }
             }
         }
+        item {
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (guarded) {
+                        Text("Protect Panic is on", fontWeight = FontWeight.SemiBold)
+                        Text("Rule edits, backup imports and data deletion are paused until Panic ends.")
+                    } else {
+                        RuleSwitch("Protect Panic", rules.protectPanic) { enabled ->
+                            store.update { it.copy(protectPanic = enabled) }
+                        }
+                        Text("During Panic, pause rule edits, backup imports and data deletion. Ending early takes 30 seconds and a confirmation.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                    Text(when (uninstallBlocked) {
+                        true -> "Uninstall blocked by Android device policy"
+                        false -> "No Android uninstall restriction detected"
+                        null -> "Android uninstall status unknown"
+                    }, fontWeight = FontWeight.Medium)
+                    Text("Accessibility cannot prevent uninstalling Shield or clearing its data in Android Settings.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (guarded) return@LazyColumn
         item {
             RuleSection(Icons.Default.HourglassTop, "Reels & Shorts", when {
                 prefs?.enabledFeedsCsv?.isBlank() == true -> "No feeds selected"
@@ -193,7 +241,7 @@ fun ShieldScreen(model: PlannerViewModel, state: PlannerUiState, padding: Paddin
                 else Text("Loading bedtime settings…")
             }
         }
-        if (hours != null && (rules.bedtimeEnabled || state.bedtimePlan?.reminderEnabled == true)) item {
+        if (hours != null && (rules.bedtimeEnabled || state.bedtimePlan.reminderEnabled)) item {
             val today = now.atZone(hours.zone).toLocalDate()
             val occurrence = night ?: hours.nextReminder(now, 0, null)?.atZone(hours.zone)
                 ?.toLocalDate()?.takeIf { it == today }

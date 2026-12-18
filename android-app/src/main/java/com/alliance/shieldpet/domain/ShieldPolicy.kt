@@ -57,6 +57,7 @@ data class ShieldRules(
     val alwaysBlocked: Set<SocialApp> = emptySet(),
     val panicUntil: Long = 0L,
     val panicMinutes: Int = 15,
+    val protectPanic: Boolean = false,
     val bedtimeEnabled: Boolean = false,
     val releaseTime: LocalTime = LocalTime.of(7, 0),
     val skippedNight: String? = null,
@@ -65,6 +66,12 @@ data class ShieldRules(
     val phrases: Set<String> = emptySet(),
     val autoPanic: Boolean = false
 ) {
+    fun changesPaused(now: Long) = protectPanic && now < panicUntil
+
+    fun mayEndPanic(now: Long, elapsed: Long, request: PanicExitRequest?): Boolean =
+        !changesPaused(now) || (request != null && request.deadline == panicUntil &&
+            request.secondsLeft(elapsed) == 0L)
+
     fun startPanic(now: Long, minutes: Int = panicMinutes): ShieldRules {
         require(minutes in setOf(5, 15, 30))
         if (selected.isEmpty() || panicUntil > now) return this
@@ -80,6 +87,14 @@ data class ShieldRules(
             if (night != null && night.toString() != skippedNight) return BlockReason.BEDTIME
         }
         return null
+    }
+}
+
+/** A deliberate in-app exit. Leaving the screen discards the pending request. */
+data class PanicExitRequest(val deadline: Long, val startedElapsed: Long) {
+    fun secondsLeft(elapsed: Long): Long {
+        val waited = (elapsed - startedElapsed).coerceAtLeast(0L)
+        return ((30_000L - waited).coerceAtLeast(0L) + 999L) / 1_000L
     }
 }
 
