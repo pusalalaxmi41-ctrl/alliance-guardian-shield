@@ -116,4 +116,37 @@ class ShieldPolicyTest {
         assertEquals(BlockReason.BEDTIME, chrome.decide(null, SiteDecision(SocialApp.YOUTUBE, false),
             fridayStart, schedule, false).block)
     }
+
+    @Test fun leavingFeedResumesOnceAndManualBreakStaysPaused() {
+        val clock = MutableFakeClock(fridayStart.toEpochMilli(), 10000L)
+        val coordinator = SessionCoordinator(clock, "phone")
+        val preset = FocusPreset.builtInDefaults().first { it.presetId == FocusPreset.ID_STUDY }
+        coordinator.startFocusSession(preset = preset, taskUuid = null, taskTitle = "Prepare")
+        val feed = WindowStructureObservation(SocialApp.INSTAGRAM.packageId, selectedTabLabels = setOf("reels"))
+        val away = WindowStructureObservation("")
+        repeat(20) {
+            clock.advanceMillis(500L)
+            coordinator.onTick()
+        }
+        repeat(40) {
+            coordinator.onWindowObservation(feed)
+            clock.advanceMillis(250L)
+        }
+        coordinator.onWindowObservation(away)
+        coordinator.onWindowObservation(away)
+        clock.advanceMillis(1000L)
+        val resumed = coordinator.onTick()!!
+        assertEquals(SessionLifecycleState.RUNNING, resumed.state)
+        assertEquals(11000L, resumed.focusedElapsedMs)
+        assertEquals(110000L, resumed.feedAllowance!!.remainingAllowanceMs)
+        assertEquals(listOf(IntervalKind.FOCUSED, IntervalKind.RESTRICTED_FEED, IntervalKind.FOCUSED),
+            resumed.intervals.map { it.kind })
+        coordinator.onWindowObservation(feed)
+        coordinator.takeABreakFromFeedCover()
+        coordinator.onWindowObservation(away)
+        clock.advanceMillis(1000L)
+        val paused = coordinator.onTick()!!
+        assertEquals(PauseReason.MANUAL_USER, paused.pauseReason)
+        assertEquals(11000L, paused.focusedElapsedMs)
+    }
 }
