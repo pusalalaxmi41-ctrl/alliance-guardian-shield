@@ -4,9 +4,20 @@
 
 Start from [PR #2](https://github.com/pusalalaxmi41-ctrl/alliance-guardian-shield/pull/2), branch `feat/android-shield-rules`. The tested app source is [ca17ee8](https://github.com/pusalalaxmi41-ctrl/alliance-guardian-shield/commit/ca17ee87dfacaef06e97a0cafbb06136bfb63d3d). This handoff follows that build. PR #2 targets the v40 planner in [PR #1](https://github.com/pusalalaxmi41-ctrl/alliance-guardian-shield/pull/1). Both were drafts at handoff. The released v39 code on `main` lacks these changes.
 
-## Your first assignment
+## Release blocked · Owner reports that none of the features work on the phone
 
-Prove one daily protection flow on Android with Focus idle. Start with the preview. Open Instagram Reels, switch to messages, return to the feed, reach the limit and leave. Then verify that a bedtime rule takes effect while a selected app is already open. Fix failures with regression tests. Keep the user's current installation, history and release keys intact.
+**AntiGravity, take over the investigation and continuation of this project.** The owner tried the phone app, reports that none of the features work and wants to remove it. Respect that choice. The owner does not need to keep the preview installed for this work. Do not reinstall it, erase local progress, disable safeguards, enroll the phone in device management or change phone settings on their behalf. If the preview is gone, use a clean test device or emulator and record which observations still need the owner's phone.
+
+The symptom is reported. The root cause is unknown. The exact installed package, phone model, Android build, service state and individual failure points have not been confirmed. The earlier green build and unit tests did not establish that any live phone flow worked. Treat every Android feature in the inventory as unverified on hardware. Do not publish or recommend this build as a working upgrade.
+
+### First work session · reproduce the failure before adding features
+
+1. Establish which build was tested if evidence is available. Distinguish `com.alliance.shieldpet.preview` from `com.alliance.shieldpet`, older v39 and the earlier v40 planner. Verify launcher, package, version, signing identity and the exact source revision. Check whether a pre-existing service from the other package could explain a mismatch. Do not assume user error.
+2. Split the diagnosis into app startup, local planner storage, timer state, Accessibility service connection, window detection, overlay display, bedtime alarm delivery and optional network state. Test a clean profile and a returning profile. Compare opening Today, saving a habit, relaunching and starting an ordinary timer against the protection features. These local controls should work offline.
+3. Check the service's actual connection and disconnect callbacks against what the UI reports. On an authorized test device, first try a five-minute Panic against one explicitly selected social app with Focus idle. Trace a single action through saved deadline, app identification, policy decision, overlay attach result, visible cover and release. Document the first step that diverges. Inspect swallowed exceptions and stale state. Do not log screen text, URLs, messages, keywords, tokens or private records.
+4. Test each path independently. If whole-app Panic works, isolate feed classification, the countdown, cover settings and Chrome address visibility. If timers work but reminders fail, isolate notification permission, channel, schedule registration, receiver and clock. Inspect crash and lifecycle evidence. Never mark a saved preference as proof that a restriction took effect.
+5. Make the smallest reproducible fix, add regression coverage and rerun the same device cases. Then prove a complete everyday flow with Focus idle. Open Reels, switch to messages, return to the feed, reach the limit and leave. Verify a bedtime boundary while the app is already open. Also verify owner recovery and accurate failure states.
+6. Your first deliverable is a failure matrix with feature, environment, steps, expected outcome, observed outcome, first failing component, evidence, fix commit and retest result. Use **reported**, **reproduced**, **fixed and retested** or **untested** per case. Return a candidate build only with an honest list of supported and unresolved paths. Prioritize this investigation over cloud rollout, AI and further design work.
 
 AntiGravity owns implementation, device integration, storage, tests, sync and release engineering. Codex owns visual design. Keep the current navigation and working controls. For new screens, hand Codex the actual models, status values, actions and failure states. Use the same Focus engine for Work, Fitness, Personal, Study, Wind-down and custom activities.
 
@@ -76,11 +87,11 @@ Get-FileHash $apk -Algorithm SHA256
 
 A newly generated debug key may differ from the preview's key. A signature mismatch is a reason to stop that install and check the package and certificate. Preserve the original app and its data.
 
-## What is already implemented
+## Code inventory · verify each path on a real phone
 
 Android paths below start at [the Kotlin package](../android-app/src/main/java/com/alliance/shieldpet/).
 
-| Area | Start here | Current behavior |
+| Area | Start here | Intended behavior in this revision |
 | --- | --- | --- |
 | Shield and planner | `ui/ShieldScreen.kt`, `ui/PlannerScreens.kt`, `ui/PlannerViewModel.kt`, `MainActivity.kt` | Shield opens first. Today, Focus, History, Settings, Quick Capture, inbox, routines, reflections and breathing reset remain available. |
 | Panic | `domain/ShieldPolicy.kt`, `platform/ShieldStore.kt`, `PanicTileService.kt` | 5, 15 or 30 minutes for selected apps, default 15. Today, Focus and an optional Quick Settings tile use the saved duration. Duplicate triggers leave an active deadline unchanged. |
