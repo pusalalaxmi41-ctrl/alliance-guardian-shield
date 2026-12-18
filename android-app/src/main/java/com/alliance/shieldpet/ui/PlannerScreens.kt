@@ -26,6 +26,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.SelfImprovement
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -99,6 +103,9 @@ fun PersonalDashboardApp(
     var editingPreset by remember { mutableStateOf<Pair<Boolean, FocusPreset?>>(false to null) }
     var preselectedFocusTask by remember { mutableStateOf<TaskEntity?>(null) }
 
+    BackHandler(enabled = currentTab != MainTab.SHIELD) {
+        viewModel.selectTab(MainTab.SHIELD)
+    }
     val msg = state.message
     LaunchedEffect(msg) {
         if (msg != null) {
@@ -124,7 +131,8 @@ fun PersonalDashboardApp(
                         Column {
                             Text(
                                 text = when (currentTab) {
-                                    MainTab.TODAY -> "Today · ${state.todayKey}"
+                                    MainTab.SHIELD -> "Guardian Shield"
+                                    MainTab.TODAY -> "Today"
                                     MainTab.FOCUS -> "Focus Session"
                                     MainTab.HISTORY -> "History & Review"
                                     MainTab.SETTINGS -> "Settings"
@@ -133,33 +141,33 @@ fun PersonalDashboardApp(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${state.preferences?.timeZoneId ?: "Asia/Kolkata"} · ${state.overallStreakDays}d streak",
+                                text = if (currentTab == MainTab.SHIELD) "This phone" else state.todayKey,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                     },
                     actions = {
                         if (currentTab == MainTab.TODAY || currentTab == MainTab.FOCUS) {
-                            TextButton(
-                                onClick = { showQuickCapture = true },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("+ Capture")
+                            IconButton(onClick = { showQuickCapture = true }) {
+                                Icon(Icons.Default.Add, contentDescription = "Quick capture")
                             }
-                            TextButton(
-                                onClick = { showInbox = true },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Inbox (${state.openInboxCount})")
+                            IconButton(onClick = { showInbox = true }) {
+                                Icon(Icons.Default.Inbox, contentDescription = "Inbox, ${state.openInboxCount} open")
                             }
-                            OutlinedButton(
-                                onClick = { showReset = true },
-                                modifier = Modifier
-                                    .padding(end = 8.dp)
-                                    .heightIn(min = 48.dp)
-                                    .semantics { contentDescription = "Open voluntary reset" }
-                            ) {
-                                Text("Reset")
+                            TextButton(onClick = {
+                                val shield = viewModel.shield
+                                if (shield.connected.value) shield.startPanic(shield.rules.value.panicMinutes)
+                                viewModel.selectTab(MainTab.SHIELD)
+                            }) { Text("Panic") }
+                        }
+                        if (currentTab == MainTab.SHIELD) {
+                            IconButton(onClick = { showReset = true }) {
+                                Icon(Icons.Default.SelfImprovement, contentDescription = "Breathe and reset")
+                            }
+                        }
+                        if (currentTab != MainTab.SETTINGS) {
+                            IconButton(onClick = { viewModel.selectTab(MainTab.SETTINGS) }) {
+                                Icon(Icons.Default.Settings, contentDescription = "Settings")
                             }
                         }
                     }
@@ -167,6 +175,12 @@ fun PersonalDashboardApp(
             },
             bottomBar = {
                 NavigationBar {
+                    NavigationBarItem(
+                        selected = currentTab == MainTab.SHIELD,
+                        onClick = { viewModel.selectTab(MainTab.SHIELD) },
+                        icon = { Icon(Icons.Default.Shield, contentDescription = null) },
+                        label = { Text("Shield") }
+                    )
                     NavigationBarItem(
                         selected = currentTab == MainTab.TODAY,
                         onClick = { viewModel.selectTab(MainTab.TODAY) },
@@ -185,16 +199,11 @@ fun PersonalDashboardApp(
                         icon = { Icon(Icons.Default.DateRange, contentDescription = "History tab") },
                         label = { Text("History") }
                     )
-                    NavigationBarItem(
-                        selected = currentTab == MainTab.SETTINGS,
-                        onClick = { viewModel.selectTab(MainTab.SETTINGS) },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings tab") },
-                        label = { Text("Settings") }
-                    )
                 }
             }
         ) { innerPadding ->
             when (currentTab) {
+                MainTab.SHIELD -> ShieldScreen(viewModel, state, innerPadding)
                 MainTab.TODAY -> TodayScreen(
                     state = state,
                     padding = innerPadding,
@@ -268,9 +277,7 @@ fun PersonalDashboardApp(
                     onSaveSummary = { markDone, note, cont10 ->
                         viewModel.saveSummaryAndClose(markDone, note, cont10)
                     },
-                    onSaveBedtimeSchedule = { hm, days, rem ->
-                        viewModel.saveBedtimeSchedule(hm, days, rem)
-                    },
+                    onOpenShield = { viewModel.selectTab(MainTab.SHIELD) },
                     onActionError = { msgText ->
                         viewModel.reportActionMessage(msgText, isError = true)
                     }
@@ -306,9 +313,7 @@ fun PersonalDashboardApp(
                     state = state,
                     padding = innerPadding,
                     onChangeZone = { viewModel.updateTimeZone(it) },
-                    onUpdateFeeds = { reels, shorts, shadow, coverFlag ->
-                        viewModel.updateFeedSettings(reels, shorts, shadow, coverFlag)
-                    },
+                    onOpenShield = { viewModel.selectTab(MainTab.SHIELD) },
                     onNewPreset = { editingPreset = true to null },
                     onEditPreset = { editingPreset = true to it },
                     onBeginPair = { viewModel.beginDevicePairing(it) },
@@ -716,7 +721,7 @@ private fun FocusScreen(
     onFinish: () -> Unit,
     onEndEarly: () -> Unit,
     onSaveSummary: (markTaskDone: Boolean, whereILeftOff: String, continue10Min: Boolean) -> Unit,
-    onSaveBedtimeSchedule: (String, Set<Int>, Boolean) -> Unit,
+    onOpenShield: () -> Unit,
     onActionError: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -925,12 +930,7 @@ private fun FocusScreen(
     var durationMinutes by remember(selectedPreset.presetId) {
         mutableIntStateOf(selectedPreset.defaultDurationMinutes)
     }
-    var bedtimeHm by remember(state.bedtimePlan?.plannedLocalTimeHm) {
-        mutableStateOf(state.bedtimePlan?.plannedLocalTimeHm ?: "22:30")
-    }
-    var bedtimeReminder by remember(state.bedtimePlan?.reminderEnabled) {
-        mutableStateOf(state.bedtimePlan?.reminderEnabled == true)
-    }
+
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
@@ -1041,25 +1041,9 @@ private fun FocusScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("BEDTIME & WIND-DOWN", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = bedtimeHm,
-                            onValueChange = { bedtimeHm = it },
-                            label = { Text("Planned bedtime (HH:mm)") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = bedtimeReminder, onCheckedChange = { bedtimeReminder = it })
-                            Text(" Reminder")
-                        }
-                    }
+                    Text("Planned bedtime · ${state.bedtimePlan?.plannedLocalTimeHm ?: "22:30"}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onSaveBedtimeSchedule(bedtimeHm, setOf(0, 1, 2, 3, 4, 5, 6), bedtimeReminder) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("Save bedtime")
-                        }
+                        OutlinedButton(onClick = onOpenShield) { Text("Edit in Shield") }
                         Button(
                             onClick = {
                                 val windPreset = state.presets.find { it.isWindDown } ?: FocusPreset.builtInDefaults().last()
@@ -1358,7 +1342,7 @@ private fun SettingsScreen(
     state: PlannerUiState,
     padding: PaddingValues,
     onChangeZone: (String) -> Unit,
-    onUpdateFeeds: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onOpenShield: () -> Unit,
     onNewPreset: () -> Unit,
     onEditPreset: (FocusPreset) -> Unit,
     onBeginPair: (String) -> Unit,
@@ -1370,15 +1354,6 @@ private fun SettingsScreen(
     onImport: () -> Unit,
     onDeleteData: (Boolean, Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    val enabledCsv = state.preferences?.enabledFeedsCsv ?: "INSTAGRAM_REELS,YOUTUBE_SHORTS"
-    var reelsOn by remember(enabledCsv) { mutableStateOf(enabledCsv.contains("INSTAGRAM_REELS")) }
-    var shortsOn by remember(enabledCsv) { mutableStateOf(enabledCsv.contains("YOUTUBE_SHORTS")) }
-    var shadowMode by remember(state.preferences?.shadowFeedMode) { mutableStateOf(state.preferences?.shadowFeedMode == true) }
-    var coverFlagOn by remember(state.preferences?.feedCoverFeatureFlagEnabled) {
-        mutableStateOf(state.preferences?.feedCoverFeatureFlagEnabled == true)
-    }
-
     var pairCodeInput by remember { mutableStateOf("") }
     var confirmDeleteDialog by remember { mutableStateOf(false) }
 
@@ -1425,34 +1400,8 @@ private fun SettingsScreen(
                         }
                     }
                     HorizontalDivider()
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("Instagram Reels (DMs & Search kept open)")
-                        Switch(checked = reelsOn, onCheckedChange = { reelsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
-                    }
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("YouTube Shorts (Long-form lessons kept open)")
-                        Switch(checked = shortsOn, onCheckedChange = { shortsOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
-                    }
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Enable full-screen Feed Cover at 0:00 (Feature flag)")
-                            Text(
-                                "OFF by default until verified on physical phone; non-blocking pill still shows countdown.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Switch(checked = coverFlagOn, onCheckedChange = { coverFlagOn = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
-                    }
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("Shadow mode (observe without overlay)")
-                        Switch(checked = shadowMode, onCheckedChange = { shadowMode = it; onUpdateFeeds(reelsOn, shortsOn, shadowMode, coverFlagOn) })
-                    }
-                    OutlinedButton(
-                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(if (state.isFeedAccessibilityEnabled) "Accessibility: Active" else "Enable Accessibility for Feed Pill")
-                    }
+                    Text("Choose feeds, app limits and bedtime rules in Shield.")
+                    OutlinedButton(onClick = onOpenShield) { Text("Open Shield") }
                 }
             }
         }
@@ -1505,7 +1454,7 @@ private fun SettingsScreen(
                     }
                     if (confirmDeleteDialog) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Choose deletion scope:")
+                            Text("Local deletion also clears your Shield rules and turns off bedtime reminders.")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { onDeleteData(true, false); confirmDeleteDialog = false }) {
                                     Text("Delete Local Only")

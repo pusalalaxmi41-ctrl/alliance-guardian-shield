@@ -31,7 +31,6 @@ class GuardianMonitorService : Service() {
             if (!running) return
             val graph = AppRuntimeGraph.get(this@GuardianMonitorService)
             val snap = graph.sessionCoordinator.onTick()
-            graph.overlayController.render(snap)
 
             if (snap == null || !snap.isActiveOnDevice) {
                 if (snap != null && snap.state == com.alliance.shieldpet.domain.SessionLifecycleState.COMPLETED) {
@@ -110,6 +109,7 @@ class GuardianMonitorService : Service() {
         val secs = totalSec % 60L
         val openIntent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("destination", "focus")
         }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)

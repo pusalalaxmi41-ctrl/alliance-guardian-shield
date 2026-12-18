@@ -1,0 +1,119 @@
+package com.alliance.shieldpet
+
+import com.alliance.shieldpet.domain.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+
+class ShieldPolicyTest {
+    private val schedule = QuietHours(LocalTime.of(22, 30), LocalTime.of(7, 0), setOf(5), ZoneId.of("Asia/Kolkata"))
+    private val fridayStart = Instant.parse("2026-12-18T17:00:00Z")
+    private val rules = ShieldRules(bedtimeEnabled = true)
+
+    @Test fun fridayNightEndsOnSaturdayEvenIfSaturdayIsOff() {
+        assertNull(schedule.activeNight(fridayStart.minusSeconds(1)))
+        assertEquals("2026-12-18", schedule.activeNight(fridayStart).toString())
+        assertEquals("2026-12-18", schedule.activeNight(fridayStart.plusSeconds(30599)).toString())
+        assertNull(schedule.activeNight(fridayStart.plusSeconds(30600)))
+        assertNull(schedule.activeNight(fridayStart.plusSeconds(86400)))
+        assertEquals(fridayStart.minusSeconds(900), schedule.nextReminder(fridayStart.minusSeconds(901), 15, null))
+        assertEquals(fridayStart.plusSeconds(604800 - 900), schedule.nextReminder(fridayStart, 15, null))
+    }
+
+    @Test fun overlappingRulesReleaseOnlyWhenAllRestrictionsEnd() {
+        val active = rules.copy(panicUntil = fridayStart.toEpochMilli() + 60_000)
+        assertEquals(BlockReason.PANIC, active.appBlock(SocialApp.YOUTUBE, fridayStart, schedule))
+        assertEquals(BlockReason.BEDTIME, active.appBlock(SocialApp.YOUTUBE, fridayStart.plusSeconds(60), schedule))
+        assertNull(active.appBlock(null, fridayStart, schedule))
+        assertNull(active.appBlock(SocialApp.FACEBOOK, fridayStart, schedule))
+        val skipped = rules.copy(skippedNight = "2026-12-18", alwaysBlocked = setOf(SocialApp.X))
+        assertNull(skipped.appBlock(SocialApp.YOUTUBE, fridayStart, schedule))
+        assertEquals(BlockReason.ALWAYS, skipped.appBlock(SocialApp.X, fridayStart, schedule))
+        assertEquals(BlockReason.BEDTIME, skipped.appBlock(SocialApp.INSTAGRAM, fridayStart.plusSeconds(604800), schedule))
+    }
+
+    @Test fun committedAddressesUseHostBoundariesAndOptIn() {
+        val block = ShieldRules(chromeEnabled = true, domains = setOf("example.org"), phrases = setOf("red apple"))
+        assertTrue(DestinationRules.evaluate("https://news.example.org/", block)!!.restricted)
+        assertFalse(DestinationRules.evaluate("example.org.other.com", block)!!.restricted)
+        assertFalse(DestinationRules.evaluate("notexample.org", block)!!.restricted)
+        assertTrue(DestinationRules.evaluate("google.co.in/search?q=RED+apple", block)!!.restricted)
+        assertTrue(DestinationRules.evaluate("safe.test/red-apple", block)!!.restricted)
+        assertFalse(DestinationRules.evaluate("safe.test/red-apples", block)!!.restricted)
+        assertFalse(DestinationRules.evaluate("safe.test/?message=red+apple", block)!!.restricted)
+        assertNull(DestinationRules.evaluate("https://example.org", block.copy(chromeEnabled = false)))
+        assertNull(DestinationRules.evaluate("https://user@example.org", block))
+        assertNull(DestinationRules.evaluate("just typing", block))
+        assertEquals(SocialApp.YOUTUBE, DestinationRules.evaluate("m.youtube.com/watch", block)!!.socialApp)
+    }
+
+    @Test fun feedBudgetSurvivesSwitchesRelaunchAndOneExtension() {
+        val classifier = FeedSurfaceClassifier()
+        val reels = WindowStructureObservation("com.instagram.android", selectedTabLabels = setOf("reels"))
+        val shorts = WindowStructureObservation("com.google.android.youtube", selectedTabLabels = setOf("shorts"))
+        val away = WindowStructureObservation("com.whatsapp")
+        fun EverydayVisit.see(obs: WindowStructureObservation, at: Long) =
+            observe(classifier.classify(obs), obs.packageName, at, at + 10000)
+        val visit = EverydayVisit()
+        assertTrue(visit.see(reels, 0).shouldShowPill)
+        assertEquals(50_000L, visit.see(away, 70_000).remainingAllowanceMs)
+        assertEquals(50_000L, visit.see(shorts, 100_000).remainingAllowanceMs)
+        assertTrue(visit.see(shorts, 150_000).shouldShowCover)
+        visit.extend(150_000, 160_000)
+        val restored = EverydayVisit(visit.checkpoint())
+        assertTrue(restored.see(reels, 151_000).extensionUsed)
+        assertTrue(restored.see(reels, 271_000).shouldShowCover)
+        restored.extend(271_000, 281_000)
+        assertTrue(restored.see(reels, 272_000).shouldShowCover)
+        restored.see(away, 273_000)
+        val newVisit = restored.see(shorts, 273_000 + EverydayVisit.RESET_AFTER)
+        assertFalse(newVisit.extensionUsed)
+        assertEquals(120_000L, newVisit.remainingAllowanceMs)
+    }
+
+    @Test fun aTabShortcutIsNotAFeedAndMessagesAndLessonsStayAvailable() {
+        val classifier = FeedSurfaceClassifier()
+        fun checkSafe(app: SocialApp, ids: Set<String>, selected: String = "") {
+            val obs = WindowStructureObservation(app.packageId, viewIdTokens = ids, selectedTabLabels = setOf(selected))
+            assertTrue(classifier.classify(obs) is SurfaceClassification.NotFeed)
+        }
+        checkSafe(SocialApp.INSTAGRAM, setOf("com.instagram.android:id/clips_tab"))
+        checkSafe(SocialApp.INSTAGRAM, setOf("message_composer", "clips_viewer"), "reels")
+        checkSafe(SocialApp.YOUTUBE, setOf("watch_next_feed", "shorts_tab"), "shorts")
+        checkSafe(SocialApp.YOUTUBE, setOf("search_edit_text", "reel_recycler"))
+    }
+
+    @Test fun afterMidnightStartCanRemindThePreviousEvening() {
+        val midnight = schedule.copy(start = LocalTime.of(0, 5))
+        val before = Instant.parse("2026-12-17T18:19:00Z")
+        assertEquals(before.plusSeconds(60), midnight.nextReminder(before, 15, null))
+        assertEquals(before.plusSeconds(604860), midnight.nextReminder(before, 15, "2026-12-18"))
+        assertNull(midnight.activeNight(before))
+        assertEquals("2026-12-18", midnight.activeNight(before.plusSeconds(960)).toString())
+    }
+
+    @Test fun panicRepeatsNeverExtendAndRulesAreIndependent() {
+        val time = fridayStart.toEpochMilli()
+        for (minutes in listOf(5, 15, 30)) {
+            val started = ShieldRules().startPanic(time, minutes)
+            assertEquals(time + minutes * 60_000L, started.panicUntil)
+            assertEquals(started, started.startPanic(time + 1, 30))
+            assertNull(started.appBlock(SocialApp.INSTAGRAM, Instant.ofEpochMilli(started.panicUntil), null))
+        }
+        assertEquals(0L, ShieldRules(selected = emptySet()).startPanic(time).panicUntil)
+        val chrome = rules.copy(chromeEnabled = true, autoPanic = true)
+        val page = SiteDecision(null, true)
+        fun ShieldRules.see(previous: Boolean = false) = decide(null, page, fridayStart, null, previous)
+        assertTrue(chrome.see().startPanic)
+        assertFalse(chrome.see(true).startPanic)
+        assertFalse(chrome.startPanic(time).see().startPanic)
+        assertNull(chrome.copy(chromeEnabled = false).see().block)
+        val coverOnly = chrome.copy(autoPanic = false).see()
+        assertFalse(coverOnly.startPanic)
+        assertEquals(BlockReason.CONTENT, coverOnly.block)
+        assertEquals(BlockReason.BEDTIME, chrome.decide(null, SiteDecision(SocialApp.YOUTUBE, false),
+            fridayStart, schedule, false).block)
+    }
+}

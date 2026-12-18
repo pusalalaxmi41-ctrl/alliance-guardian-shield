@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.alliance.shieldpet.ui.PersonalDashboardApp
+import com.alliance.shieldpet.ui.MainTab
 import com.alliance.shieldpet.ui.PlannerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openDestination(intent)
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -96,6 +98,18 @@ class MainActivity : ComponentActivity() {
                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                 }
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openDestination(intent)
+    }
+
+    private fun openDestination(intent: Intent) {
+        when (intent.getStringExtra("destination")) {
+            "focus" -> viewModel.selectTab(MainTab.FOCUS)
+            "shield" -> viewModel.selectTab(MainTab.SHIELD)
         }
     }
 
